@@ -29,6 +29,7 @@ repository. Never write one into this file, into the code, or into a commit.
 
 import datetime as dt
 import os
+from pathlib import Path
 from typing import Optional
 
 
@@ -105,6 +106,11 @@ TRACKS_ENV_FILE = os.environ.get("OPDI_TRACKS_ENV_FILE") or None
 #: an unbounded DuckDB takes what is left and the host kills the app.
 MEMORY_LIMIT = os.environ.get("OPDI_EXPLORER_MEMORY", "2GB")
 THREADS = int(os.environ.get("OPDI_EXPLORER_THREADS", "4"))
+
+#: The saved answers the app serves (see `cache.py`). Written by
+#: `scripts/build_cache.py`, which alone reads the release.
+CACHE_DIR = Path(os.environ.get("OPDI_EXPLORER_CACHE")
+                 or Path(__file__).resolve().parents[2] / "cache")
 
 
 def track_keys() -> dict:
