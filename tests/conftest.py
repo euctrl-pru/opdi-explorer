@@ -355,3 +355,43 @@ def state_vectors(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "TRACKS", str(root))
     monkeypatch.setattr(read, "_CON", None)
     return root
+
+
+# -- the saved answers the app serves -----------------------------------------
+
+def _serve_cache(root, monkeypatch):
+    """Build the cache from the release in place, then take the release away.
+
+    The app must not read the release: with `RELEASE` and `TRACKS` unset, any
+    query that slipped through fails instead of quietly answering.
+    """
+    from opdi_explorer import build
+
+    out = root / "cache"
+    build.run(out, log=lambda *_: None)
+    monkeypatch.setattr(config, "CACHE_DIR", out)
+    monkeypatch.setattr(config, "RELEASE", None)
+    monkeypatch.setattr(config, "TRACKS", None)
+    monkeypatch.setattr(read, "_CON", None)
+    return out
+
+
+@pytest.fixture
+def explorer_cache(explorer_release, state_vectors, monkeypatch):
+    return _serve_cache(explorer_release, monkeypatch)
+
+
+@pytest.fixture
+def explorer_cache_no_tracks(explorer_release, monkeypatch):
+    return _serve_cache(explorer_release, monkeypatch)
+
+
+@pytest.fixture
+def explorer_cache_no_airports(explorer_release_no_airports, monkeypatch):
+    return _serve_cache(explorer_release_no_airports, monkeypatch)
+
+
+@pytest.fixture
+def explorer_cache_no_point_merge(explorer_release_no_point_merge,
+                                  monkeypatch):
+    return _serve_cache(explorer_release_no_point_merge, monkeypatch)

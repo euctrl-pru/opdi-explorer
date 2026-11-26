@@ -6,12 +6,12 @@ the row of big numbers, Back and Next.
 """
 
 import datetime as dt
+from pathlib import Path
 from typing import Dict, List, Optional
 
 import streamlit as st
 
-from opdi_explorer import config, release
-from opdi_explorer import data, style
+from opdi_explorer import cache, config, data, style
 
 #: The steps, in order: (key, title, one line on what it holds).
 #: `streamlit_app.py` registers a page for each key in `PAGES`, which is how
@@ -29,22 +29,39 @@ _DAY_KEY = "explorer_day"
 
 
 def days() -> List[dt.date]:
-    """Published days, newest first."""
-    return sorted(release.days(), reverse=True)
+    """Saved days, newest first."""
+    try:
+        frame = _load(str(config.CACHE_DIR), "days_trend", (), ()).frame
+    except cache.Missing:
+        return []
+    return sorted((d.date() if hasattr(d, "date") else d
+                   for d in frame["day"]), reverse=True)
+
+
+def has_airports() -> bool:
+    """Whether the release the cache was built from had airport positions."""
+    return bool(cache.manifest(config.CACHE_DIR).get("has_airports", False))
 
 
 @st.cache_data(ttl=3600, show_spinner=False)
-def _ask(release_root: str, name: str, args: tuple, kwargs: tuple):
-    return getattr(data, name)(*args, **dict(kwargs))
+def _load(root: str, name: str, args: tuple, kwargs: tuple) -> data.Result:
+    return cache.load(Path(root), name, args, dict(kwargs))
 
 
 def ask(name: str, *args, **kwargs) -> data.Result:
-    """`data.<name>(*args)`, remembered for the session.
+    """The saved answer of `data.<name>(*args, **kwargs)`.
 
-    Keyed on the release as well as the arguments: the same day of another
-    release is another answer.
+    Nothing is queried: the answer was saved by `scripts/build_cache.py`.
+    One that was not saved stops the page with a message saying so, rather
+    than drawing an empty chart.
     """
-    return _ask(config.RELEASE, name, args, tuple(sorted(kwargs.items())))
+    try:
+        return _load(str(config.CACHE_DIR), name, args,
+                     tuple(sorted(kwargs.items())))
+    except cache.Missing:
+        st.error(f"This answer was not saved when the cache was built: "
+                 f"`{name}`. Rebuild it with `scripts/build_cache.py`.")
+        st.stop()
 
 
 def header(key: str, lead: str) -> Optional[dt.date]:
@@ -62,16 +79,8 @@ def header(key: str, lead: str) -> Optional[dt.date]:
                     "</div>", unsafe_allow_html=True)
         st.title(title)
     if not published:
-        st.warning(
-            "No published days were found. The release's "
-            "`published/catalogue.parquet` could not be read — check "
-            "`OPDI_EXPLORER_RELEASE`, the endpoint and the key"
-            + (", and `OPDI_EXPLORER_FROM_DAY`, which leaves out earlier days."
-               if config.FROM_DAY else "."))
-        error = release.catalogue_error()
-        if error:
-            st.caption("The error was:")
-            st.code(error, language=None)
+        st.warning("No saved days were found. Build the cache with "
+                   "`scripts/build_cache.py`.")
         st.stop()
     current = st.session_state.get(_DAY_KEY)
     with right:

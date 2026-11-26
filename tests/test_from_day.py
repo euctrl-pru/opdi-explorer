@@ -8,7 +8,7 @@ import pytest
 from opdi_explorer import config, release
 from opdi_explorer import data, ui
 
-from .conftest import DAY
+from .conftest import DAY, _serve_cache
 from .test_pages import all_text, run_step
 
 EARLIER = dt.date(2026, 4, 3)
@@ -29,8 +29,9 @@ def two_days(explorer_release):
     return explorer_release
 
 
-def test_without_the_setting_every_day_is_listed(two_days):
+def test_without_the_setting_every_day_is_listed(two_days, monkeypatch):
     assert release.days() == [EARLIER, DAY]
+    _serve_cache(two_days, monkeypatch)
     assert ui.days() == [DAY, EARLIER]
 
 
@@ -38,8 +39,9 @@ def test_days_before_the_cut_off_are_left_out_everywhere(two_days,
                                                          monkeypatch):
     monkeypatch.setattr(config, "FROM_DAY", dt.date(2026, 4, 28))
     assert release.days() == [DAY]
-    assert ui.days() == [DAY]
     assert list(data.days_trend().frame["day"]) == [DAY]
+    _serve_cache(two_days, monkeypatch)
+    assert ui.days() == [DAY]
 
 
 def test_the_cut_off_day_itself_is_kept(two_days, monkeypatch):
@@ -54,16 +56,19 @@ def test_changing_the_cut_off_is_not_answered_from_memory(two_days,
     assert len(release.days()) == 1
 
 
-def test_a_cut_off_after_every_day_is_explained_not_an_error(two_days,
-                                                             monkeypatch):
+def test_a_cut_off_after_every_day_stops_the_build(two_days, monkeypatch,
+                                                   tmp_path):
+    from opdi_explorer import build
+
     monkeypatch.setattr(config, "FROM_DAY", dt.date(2027, 1, 1))
-    at = run_step("start")
-    assert not at.exception
-    assert any("No published days" in w.value for w in at.warning)
+    with pytest.raises(RuntimeError):
+        build.run(tmp_path / "cut", log=lambda *_: None)
 
 
 def test_the_start_says_which_days_are_shown(two_days, monkeypatch):
     monkeypatch.setattr(config, "FROM_DAY", dt.date(2026, 4, 28))
+    _serve_cache(two_days, monkeypatch)
+    monkeypatch.setattr(config, "FROM_DAY", None)   # the app has no setting
     at = run_step("start")
     assert not at.exception
     text = all_text(at)

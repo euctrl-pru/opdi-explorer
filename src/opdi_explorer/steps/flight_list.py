@@ -3,7 +3,7 @@
 import pandas as pd
 import streamlit as st
 
-from opdi_explorer import catalogue, charts, data, style, ui
+from opdi_explorer import catalogue, charts, style, ui
 
 
 def _shown(value) -> str:
@@ -69,7 +69,7 @@ def render() -> None:
             + (f" ({b['name']})" if isinstance(b["name"], str) else "")
             + f" with {int(b['departures']):,} departures and "
               f"{int(b['arrivals']):,} arrivals.")
-    if not data.has_airports():
+    if not ui.has_airports():
         st.info("This release has no table of airport positions "
                 "(`oa_airports`), so airports and routes cannot be put on a "
                 "map. The counts below are unaffected.")

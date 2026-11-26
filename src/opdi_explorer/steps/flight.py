@@ -6,9 +6,7 @@ import pandas as pd
 import streamlit as st
 
 from opdi_explorer import config
-from opdi_explorer import (
-    catalogue, charts, data, style, tracks, ui,
-)
+from opdi_explorer import cache, catalogue, charts, data, style, ui
 
 #: Minutes of track shown either side of a holding, go-around or leg.
 _MARGIN_MIN = 6
@@ -18,23 +16,12 @@ _MARGIN_MIN = 6
 _MAX_CLOSE_UPS = 3
 
 
-@st.cache_data(ttl=3600, show_spinner=False)
-def _fetched(tracks_root, icao24, first_seen, last_seen):
-    return tracks.thin(tracks.fetch(icao24, first_seen, last_seen))
-
-
-def _track(tracks_root, icao24, first_seen, last_seen):
-    """The thinned track, or the reason there is none.
-
-    Only a track that was read is remembered. The failure is raised through
-    the cache, not returned from it: a store that could not be reached for a
-    moment must be tried again on the next look, not reported as gone for an
-    hour.
-    """
-    try:
-        return _fetched(tracks_root, icao24, first_seen, last_seen), None
-    except tracks.TrackUnavailable as reason:
-        return None, str(reason)
+def _track(day, flight_id):
+    """The saved track, or the reason there is none."""
+    track = cache.load_track(config.CACHE_DIR, day, flight_id)
+    if track is None:
+        return None, "No track was saved for this flight."
+    return track, None
 
 
 def _text(value) -> str:
@@ -79,40 +66,19 @@ def _label(f) -> str:
 
 
 def _pick(day):
-    """The flight the user chose, as a row of the showcase/search frame."""
+    """The flight the user chose, as a row of the showcase frame."""
     with st.container(border=True):
-        how = st.radio(
-            "Find a flight", ["Showcase", "Search"], horizontal=True,
-            key="flight_how",
-            help="Showcase offers flights worth looking at, found from the "
-                 "day's events. Search finds any flight.")
         left, right = st.columns([2, 3])
-        if how == "Showcase":
-            category = left.selectbox("Flights with a…", list(data.SHOWCASE),
-                                      key="flight_category")
-            found = ui.ask("showcase", day, category, n=8)
-            note = data.SHOWCASE[category]
-        else:
-            callsign = left.text_input(
-                "Call sign starts with", "", key="flight_cs",
-                help="As broadcast, for example DLH4.").strip()
-            icao24 = left.text_input(
-                "or aircraft address starts with", "", key="flight_addr",
-                help="The 24-bit address, for example 4ca2.").strip()
-            if not (callsign or icao24):
-                right.info("Type the start of a call sign or of an aircraft "
-                           "address.")
-                return None, None
-            found = ui.ask("search_flights", day, callsign or None,
-                           icao24 or None)
-            note = (f"{len(found.frame)} flights match"
-                    + (" (the first 50)." if len(found.frame) >= 50 else "."))
+        category = left.selectbox("Flights with a…", list(data.SHOWCASE),
+                                  key="flight_category")
+        found = ui.ask("showcase", day, category)
+        note = data.SHOWCASE[category]
         if found.frame.empty:
             right.info("No such flight on this day. Try another kind, "
-                       "another search, or another day.")
+                       "or another day.")
             return None, found
         i = right.selectbox(
-            "Flight", range(len(found.frame)), key=f"flight_pick_{how}",
+            "Flight", range(len(found.frame)), key="flight_pick",
             format_func=lambda k: _label(found.frame.iloc[k]))
         st.caption(note)
     return found.frame.iloc[i], found
@@ -279,12 +245,7 @@ def render() -> None:
 
     events = ui.ask("flight_events", day, f["flight_id"])
     ev = events.frame
-    n_hours = len(tracks.hours(f["first_seen"], f["last_seen"]))
-    with st.spinner(f"Reading the OpenSky track of "
-                    f"{_name(f)} ({n_hours} hours of "
-                    "position reports)…"):
-        track, reason = _track(config.TRACKS, f["icao24"], f["first_seen"],
-                               f["last_seen"])
+    track, reason = _track(day, f["flight_id"])
     if reason:
         st.info(f"{reason} The charts below show the events alone, at the "
                 "positions the pipeline published; the thin line joins one "

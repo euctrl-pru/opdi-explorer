@@ -40,17 +40,25 @@ PER_TYPE = ("sample_row", "where", "by_hour", "top_airports_for")
 
 def _spread(found: Dict[str, List[dict]], limit: int) -> Dict[str, List[dict]]:
     """Up to *limit* flights, the best of each category first, then the
-    second best of each, and so on; a flight is kept once."""
+    second best of each, and so on.
+
+    A flight that belongs to several categories stays in each -- a long haul
+    that also crossed many airspaces is an example of both -- but counts
+    once towards *limit*.
+    """
     kept = {c: [] for c in found}
     seen = set()
     rank = 0
-    while len(seen) < limit and any(rank < len(r) for r in found.values()):
+    while any(rank < len(r) for r in found.values()):
         for category, rows in found.items():
-            if rank < len(rows) and len(seen) < limit:
-                row = rows[rank]
-                if row["flight_id"] not in seen:
-                    seen.add(row["flight_id"])
-                    kept[category].append(row)
+            if rank >= len(rows):
+                continue
+            row = rows[rank]
+            if row["flight_id"] in seen:
+                kept[category].append(row)
+            elif len(seen) < limit:
+                seen.add(row["flight_id"])
+                kept[category].append(row)
         rank += 1
     return kept
 
@@ -144,6 +152,8 @@ def run(out: Path, log: Callable = print) -> dict:
             "release_version": (str(catalogue["release"].iloc[0])
                                 if "release" in catalogue else None),
             "days": [f"{d:%Y-%m-%d}" for d in days],
+            "from_day": (f"{config.FROM_DAY:%Y-%m-%d}"
+                         if config.FROM_DAY else None),
             "answers": answers,
             "tracks": sum(1 for _ in tmp.rglob("tracks/*.parquet")),
             "has_airports": bool(data.has_airports()),

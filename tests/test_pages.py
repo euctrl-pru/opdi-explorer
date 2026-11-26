@@ -34,36 +34,20 @@ def pick(at: AppTest, label: str, value) -> AppTest:
 
 
 @pytest.mark.parametrize("step", STEPS)
-def test_every_step_opens(explorer_release, state_vectors, step):
+def test_every_step_opens(explorer_cache, step):
     at = run_step(step)
     assert not at.exception, [e.value for e in at.exception]
 
 
-def test_the_entry_script_opens_on_the_first_step(explorer_release,
-                                                  state_vectors):
+def test_the_entry_script_opens_on_the_first_step(explorer_cache):
     at = AppTest.from_file(str(EXPLORER), default_timeout=120).run()
     assert not at.exception, [e.value for e in at.exception]
     assert "Step 1 of 5" in all_text(at)
 
 
-def test_without_a_release_explorer_says_what_to_set(monkeypatch):
-    monkeypatch.setattr(config, "RELEASE", None)
-    at = AppTest.from_file(str(EXPLORER), default_timeout=60).run()
-    assert not at.exception
-    assert any("OPDI_EXPLORER_RELEASE" in m.value for m in at.info)
 
 
-def test_a_release_that_cannot_be_read_is_explained(tmp_path, monkeypatch):
-    from opdi_explorer import release
-
-    monkeypatch.setattr(config, "RELEASE", str(tmp_path / "nothing"))
-    monkeypatch.setitem(release._catalogue, "key", None)
-    at = run_step("start")
-    assert not at.exception
-    assert any("No published days" in w.value for w in at.warning)
-
-
-def test_the_start_shows_the_day_in_numbers_and_one_flight(explorer_release):
+def test_the_start_shows_the_day_in_numbers_and_one_flight(explorer_cache):
     text = all_text(run_step("start"))
     assert "28 April 2026 in numbers" in text
     assert "One row is one flight" in text
@@ -71,7 +55,7 @@ def test_the_start_shows_the_day_in_numbers_and_one_flight(explorer_release):
     assert "The first position report of the track." in text
 
 
-def test_the_flight_list_step_explains_every_column_group(explorer_release):
+def test_the_flight_list_step_explains_every_column_group(explorer_cache):
     at = run_step("flight_list")
     text = all_text(at)
     assert "Unique identifier of the flight." in text
@@ -80,7 +64,7 @@ def test_the_flight_list_step_explains_every_column_group(explorer_release):
         "Identity", "Route and how the airports were found"]
 
 
-def test_every_chart_offers_its_query(explorer_release):
+def test_every_chart_offers_its_query(explorer_cache):
     at = run_step("flight_list")
     assert sum(e.label == "Show the query" for e in at.expander) >= 6
     assert any("flight_list/flight_list_20260428.parquet" in c.value
@@ -88,13 +72,13 @@ def test_every_chart_offers_its_query(explorer_release):
 
 
 def test_a_release_without_airports_still_renders_the_flight_list_step(
-        explorer_release_no_airports):
+        explorer_cache_no_airports):
     at = run_step("flight_list")
     assert not at.exception
     assert "no table of airport positions" in all_text(at)
 
 
-def test_choosing_an_event_type_explains_it(explorer_release):
+def test_choosing_an_event_type_explains_it(explorer_cache):
     at = run_step("events")
     at = pick(at, "Family", "Holding")
     at = pick(at, "Event type", "holding-end")
@@ -105,7 +89,7 @@ def test_choosing_an_event_type_explains_it(explorer_release):
     assert "racetrack" in text                    # ...and its real value
 
 
-def test_every_family_present_can_be_opened(explorer_release):
+def test_every_family_present_can_be_opened(explorer_cache):
     from opdi_explorer import catalogue
 
     at = run_step("events")
@@ -115,14 +99,14 @@ def test_every_family_present_can_be_opened(explorer_release):
 
 
 def test_a_family_with_no_events_on_the_day_says_so(
-        explorer_release_no_point_merge):
+        explorer_cache_no_point_merge):
     at = pick(run_step("events"), "Family", "Point merge")
     assert not at.exception
     assert any("No event of this family" in i.value for i in at.info)
 
 
 def test_a_type_missing_from_the_catalogue_is_shown_not_broken(
-        explorer_release):
+        explorer_cache):
     at = pick(run_step("events"), "Family", "Not described yet")
     assert not at.exception, [e.value for e in at.exception]
     text = all_text(at)
@@ -131,8 +115,7 @@ def test_a_type_missing_from_the_catalogue_is_shown_not_broken(
     assert "LONDON" in text                       # its raw field still shown
 
 
-def test_a_showcase_flight_draws_its_track_with_its_events(explorer_release,
-                                                           state_vectors):
+def test_a_showcase_flight_draws_its_track_with_its_events(explorer_cache):
     at = run_step("flight")       # first category, first flight: H1
     assert not at.exception, [e.value for e in at.exception]
     assert len(at.get("plotly_chart")) >= 4       # map, profile, timeline, close-up
@@ -142,7 +125,7 @@ def test_a_showcase_flight_draws_its_track_with_its_events(explorer_release,
     assert not any("events alone" in i.value for i in at.info)
 
 
-def test_every_showcase_category_opens(explorer_release, state_vectors):
+def test_every_showcase_category_opens(explorer_cache):
     from opdi_explorer import data
 
     at = run_step("flight")
@@ -151,43 +134,79 @@ def test_every_showcase_category_opens(explorer_release, state_vectors):
         assert not at.exception, (category, [e.value for e in at.exception])
 
 
-def test_a_flight_across_midnight_gets_its_track(explorer_release,
-                                                 state_vectors):
+def test_a_flight_across_midnight_gets_its_track(explorer_cache):
     at = pick(run_step("flight"), "Flights with a…", "Long haul")
     assert not at.exception
     assert "BAW117" in all_text(at)
     assert not any("events alone" in i.value for i in at.info)
 
 
-def test_an_unreadable_track_falls_back_to_the_events(explorer_release,
-                                                      monkeypatch):
-    monkeypatch.setattr(config, "TRACKS", None)
-    at = run_step("flight")
-    assert not at.exception, [e.value for e in at.exception]
-    assert any("not configured" in i.value and "events alone" in i.value
-               for i in at.info)
-    assert len(at.get("plotly_chart")) >= 3
 
 
-def test_search_finds_a_flight_by_call_sign(explorer_release, state_vectors):
-    at = run_step("flight")
-    at = [r for r in at.radio if r.label == "Find a flight"][0].set_value(
-        "Search").run()
-    assert any("Type the start" in i.value for i in at.info)
-    at = at.text_input[0].set_value("afr").run()
-    assert not at.exception
-    assert "AFR100" in all_text(at)
-
-
-def test_a_day_with_no_point_merge_says_so(explorer_release_no_point_merge):
+def test_a_day_with_no_point_merge_says_so(explorer_cache_no_point_merge):
     at = run_step("across")
     assert not at.exception
     assert any("No point-merge leg" in i.value for i in at.info)
 
 
-def test_the_across_step_answers_with_numbers(explorer_release):
+def test_the_across_step_answers_with_numbers(explorer_cache):
     text = all_text(run_step("across"))
     assert "Where do aircraft hold before landing" in text
     # One holding before landing (H1 into Heathrow); the training flight's
     # two holds are not before a landing and are not counted here.
     assert "1 holding before landing" in text
+
+
+def test_without_a_cache_explorer_says_how_to_build_it(tmp_path, monkeypatch):
+    monkeypatch.setattr(config, "CACHE_DIR", tmp_path / "empty")
+    at = AppTest.from_file(str(EXPLORER), default_timeout=60).run()
+    assert not at.exception
+    assert any("scripts/build_cache.py" in m.value for m in at.info)
+
+
+def test_a_flight_without_a_saved_track_falls_back_to_the_events(
+        explorer_cache_no_tracks):
+    at = run_step("flight")
+    assert not at.exception, [e.value for e in at.exception]
+    assert any("No track was saved" in i.value and "events alone" in i.value
+               for i in at.info)
+    assert len(at.get("plotly_chart")) >= 3
+
+
+def test_the_flight_step_offers_no_search(explorer_cache):
+    at = run_step("flight")
+    assert not [r for r in at.radio if r.label == "Find a flight"]
+    assert not at.text_input
+
+
+def test_a_category_with_no_flights_says_so(explorer_cache_no_point_merge):
+    at = pick(run_step("flight"), "Flights with a…", "Point merge")
+    assert not at.exception
+    assert any("No such flight" in i.value for i in at.info)
+
+
+def _options(widget):
+    return list(widget.options)
+
+
+def test_every_picker_option_has_an_answer(explorer_cache):
+    """Every option of every picker, on every step, was saved."""
+    for step in STEPS:
+        at = run_step(step)
+        todo = [(type(w).__name__, w.label) for w in list(at.selectbox)
+                + list(at.radio)]
+        for kind, label in todo:
+            boxes = at.selectbox if kind == "Selectbox" else at.radio
+            matches = [w for w in boxes if w.label == label]
+            if not matches:
+                continue
+            for option in _options(matches[0]):
+                matches = [w for w in (at.selectbox if kind == "Selectbox"
+                                       else at.radio) if w.label == label]
+                if not matches:
+                    break
+                at = matches[0].set_value(option).run()
+                assert not at.exception, (step, label, option,
+                                          [e.value for e in at.exception])
+                assert not at.error, (step, label, option,
+                                      [e.value for e in at.error])

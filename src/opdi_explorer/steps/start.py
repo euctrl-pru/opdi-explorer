@@ -1,10 +1,12 @@
 """Step 1 -- the two tables, how they join, and the day in numbers."""
 
+import datetime as dt
+
 import pandas as pd
 import streamlit as st
 
 from opdi_explorer import config
-from opdi_explorer import catalogue, charts, ui
+from opdi_explorer import cache, catalogue, charts, ui
 
 
 def _when(value) -> str:
@@ -78,9 +80,11 @@ def render() -> None:
 
     st.subheader("The days of this release")
     trend = ui.ask("days_trend")
+    built = cache.manifest(config.CACHE_DIR)
+    from_day = built.get("from_day")
     st.markdown(
         (f"**{len(trend.frame)} day{'' if len(trend.frame) == 1 else 's'}** shown, from "
-         f"{config.FROM_DAY:%d %B %Y} on. " if config.FROM_DAY else
+         f"{dt.date.fromisoformat(from_day):%d %B %Y} on. " if from_day else
          f"The release holds **{len(trend.frame)} days**. ")
         + "Each has its own pair of files, so a day can be read without the "
           "others. Pick another day at the top right at any time.")
@@ -88,9 +92,9 @@ def render() -> None:
              "trend_flights")
 
     st.caption(
-        f"Release `{config.RELEASE.rstrip('/').split('/')[-1]}`, read "
-        "directly from its published files. Descriptions are the OPDI data "
-        "dictionary's.")
+        f"Release `{built.get('release_version') or '?'}`, saved from its "
+        f"published files on {str(built.get('built_at', '?'))[:10]}. "
+        "Descriptions are the OPDI data dictionary's.")
     st.subheader("The tour")
     for col, (key, title, what) in zip(st.columns(len(ui.STEPS) - 1),
                                        ui.STEPS[1:]):

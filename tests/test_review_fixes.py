@@ -6,7 +6,7 @@ import pandas as pd
 import pytest
 
 from opdi_explorer import config, read
-from opdi_explorer import charts, data, style, tracks
+from opdi_explorer import charts, data, style
 from opdi_explorer.steps import flight
 
 from .conftest import DAY
@@ -49,29 +49,6 @@ def test_holding_measures_still_read(explorer_release):
                    "info": '{"pattern": "racetrack", "circuits": 2.0, '
                            '"duration_s": 600, "distance_nm": 30.0}'})
     assert flight._measures(e) == "racetrack, 2.0 circuits, 10 minutes, 30.0 NM"
-
-
-# 3 -- a failed track read was remembered for an hour -----------------------
-
-def test_a_failed_track_read_is_tried_again(monkeypatch):
-    calls = []
-
-    def fetch(icao24, first, last, progress=None):
-        calls.append(1)
-        if len(calls) == 1:
-            raise tracks.TrackUnavailable("the store could not be reached")
-        return pd.DataFrame({"event_time": [first], "lat": [1.0], "lon": [2.0],
-                             "altitude_ft": [3.0]})
-
-    monkeypatch.setattr(tracks, "fetch", fetch)
-    args = ("retry-test-store", "abc123", dt.datetime(2026, 4, 28, 9),
-            dt.datetime(2026, 4, 28, 10))
-    first, reason = flight._track(*args)
-    assert first is None and "could not be reached" in reason
-    second, reason = flight._track(*args)
-    assert reason is None and len(second) == 1
-    flight._track(*args)
-    assert len(calls) == 2                  # the success is remembered
 
 
 # 4 -- one failed look for the airports table stuck until restart -----------

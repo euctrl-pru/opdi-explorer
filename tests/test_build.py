@@ -40,7 +40,7 @@ def test_the_showcase_is_capped_and_spread(explorer_release, state_vectors,
     ids = _showcase_ids(out)
     flat = [f for fs in ids.values() for f in fs]
     assert len(set(flat)) == 2
-    assert sum(1 for fs in ids.values() if fs) == 2
+    assert sum(1 for fs in ids.values() if fs) >= 2
 
 
 def test_showcase_flights_have_events_and_tracks(explorer_release,
