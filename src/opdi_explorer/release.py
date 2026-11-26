@@ -8,7 +8,7 @@ them without reading the whole day.
 
 import datetime as dt
 import time
-from typing import List
+from typing import List, Optional
 
 import pandas as pd
 
@@ -17,7 +17,7 @@ from opdi_explorer import config
 #: How long a read of the catalogue is reused. Streamlit reruns a page on
 #: every widget change and each rerun asks which days exist.
 _CATALOGUE_TTL_S = 60.0
-_catalogue = {"at": 0.0, "key": None, "frame": None}
+_catalogue = {"at": 0.0, "key": None, "frame": None, "error": None}
 
 
 def base() -> str:
@@ -46,8 +46,10 @@ def catalogue() -> pd.DataFrame:
         frame = read.query(
             f"SELECT * FROM read_parquet('{base()}/catalogue.parquet') "
             "ORDER BY day")
-    except Exception:  # noqa: BLE001
+        error = None
+    except Exception as exc:  # noqa: BLE001
         frame = pd.DataFrame(columns=["day", "flights", "events"])
+        error = f"{type(exc).__name__}: {exc}"
     frame["day"] = [d.date() if hasattr(d, "date") else d
                     for d in frame["day"]]
     if config.FROM_DAY is not None:
@@ -55,8 +57,16 @@ def catalogue() -> pd.DataFrame:
         # no page can offer -- or take an example from -- an earlier day.
         frame = frame[[d >= config.FROM_DAY for d in frame["day"]]
                       ].reset_index(drop=True)
-    _catalogue.update(at=now, key=key, frame=frame)
+    _catalogue.update(at=now, key=key, frame=frame, error=error)
     return frame
+
+
+def catalogue_error() -> Optional[str]:
+    """Why the last catalogue read failed, or `None` if it did not."""
+    from opdi_explorer import read
+
+    errors = [e for e in (read.SETUP_ERROR, _catalogue["error"]) if e]
+    return "\n\n".join(errors) or None
 
 
 def days() -> List[dt.date]:

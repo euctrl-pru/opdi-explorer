@@ -14,6 +14,9 @@ from opdi_explorer import config
 
 _CON = None
 
+#: Why the S3 setup failed, if it did. Shown with "no published days".
+SETUP_ERROR: Optional[str] = None
+
 #: One connection, one query at a time.
 #:
 #: Streamlit runs every rerun in its own thread, and a rerun starts while the
@@ -94,10 +97,12 @@ def _connect_locked():
         _CON.execute(f"SET threads={int(config.THREADS)};")
         try:
             _configure_s3(_CON)
-        except Exception:  # noqa: BLE001
+        except Exception as exc:  # noqa: BLE001
             # A local release needs no httpfs at all, and a missing extension
-            # must not stop the app opening against one.
-            pass
+            # must not stop the app opening against one. Kept so the page
+            # can say why a remote release could not be read.
+            global SETUP_ERROR
+            SETUP_ERROR = f"{type(exc).__name__}: {exc}"
     return _CON
 
 

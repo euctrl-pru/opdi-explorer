@@ -68,6 +68,10 @@ def header(key: str, lead: str) -> Optional[dt.date]:
             "`OPDI_EXPLORER_RELEASE`, the endpoint and the key"
             + (", and `OPDI_EXPLORER_FROM_DAY`, which leaves out earlier days."
                if config.FROM_DAY else "."))
+        error = release.catalogue_error()
+        if error:
+            st.caption("The error was:")
+            st.code(error, language=None)
         st.stop()
     current = st.session_state.get(_DAY_KEY)
     with right:
