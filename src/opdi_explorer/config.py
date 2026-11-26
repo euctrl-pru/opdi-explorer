@@ -1,6 +1,7 @@
 """Settings, all read from the environment. Nothing here has a secret in it.
 
-Explorer needs to be told where the release is and how to read it:
+`scripts/build_cache.py` needs to be told where the release is and how to read
+it (the app itself reads only `CACHE_DIR`):
 
 ==========================  =================================================
 ``OPDI_EXPLORER_RELEASE``   The release folder, e.g. ``s3://bucket/opdi/v2.0.0``

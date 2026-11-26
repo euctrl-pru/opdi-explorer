@@ -15,8 +15,8 @@ Five steps, read in order:
    its `info` fields hold, a real row, where and when it happens, one chart of
    its family, and a sample of the table with its measurement columns.
 4. **One flight** — a showcase flight (holding pattern, go-around, point merge,
-   gate to gate, runway crossing, de-icing, stepped descent, …) or any flight
-   by search, drawn on its track with its events on it.
+   gate to gate, runway crossing, de-icing, stepped descent, …), drawn on its
+   track with its events on it. Up to 25 flights a day are offered.
 5. **Across flights** — questions one day of events answers: holdings,
    go-arounds, taxi-out, point merge, runway use, level flight in the descent,
    airspace boundaries.
@@ -27,9 +27,11 @@ yourself in DuckDB.
 
 ## How it works
 
-The app reads the published parquet files directly with
-[DuckDB](https://duckdb.org). There is no database, no build step and nothing
-is written anywhere. It reads one day at a time:
+The app shows answers saved in `cache/`, and reads nothing else: no release,
+no S3, no key. `scripts/build_cache.py` makes that folder. It runs on a
+machine that has the release's key, reads the published parquet files with
+[DuckDB](https://duckdb.org), asks every question the five steps ask, for
+every published day, and saves each answer with the SQL that produced it:
 
 ```
 <release>/published/catalogue.parquet                      which days exist
@@ -38,73 +40,79 @@ is written anywhere. It reads one day at a time:
 <release>/oa_airports/*.parquet                            names and positions (optional)
 ```
 
+```
+cache/manifest.json                    when, from which release, how much
+cache/all/                             answers that span days
+cache/<YYYY-MM-DD>/*.parquet, sql.json one day's answers and their SQL
+cache/<YYYY-MM-DD>/tracks/             the showcase flights' tracks
+```
+
 A release without the airports table still works; the airport and route maps
 say why they are empty.
 
-## Run it
+## Build the cache
 
 ```bash
 python -m venv .venv
 .venv/bin/pip install -r requirements.txt
+cp .streamlit/secrets.toml.example .streamlit/secrets.toml   # then fill it in
 
-export OPDI_EXPLORER_RELEASE=s3://<bucket>/<path>/<release>   # the folder holding published/
-export OPDI_S3_ENDPOINT=https://<your-s3-endpoint>            # omit for AWS itself
-export AWS_ACCESS_KEY_ID=<key id>
-export AWS_SECRET_ACCESS_KEY=<secret>
+.venv/bin/python scripts/build_cache.py
+```
 
+The script takes the settings below from the environment, or from
+`.streamlit/secrets.toml` for any not set there. It rebuilds the whole folder
+each time: build into a temporary folder, then swap it in, so a failed build
+leaves the old cache as it was. Commit `cache/` afterwards.
+
+## Run it
+
+```bash
 .venv/bin/streamlit run streamlit_app.py
 ```
 
-A release on local disk needs only `OPDI_EXPLORER_RELEASE=/path/to/release`.
+No settings are needed. `OPDI_EXPLORER_CACHE` points the app at another
+cache folder.
 
-## Settings
-
-All settings are environment variables.
+## Settings (for the build script)
 
 | Variable | What it does |
 |---|---|
 | `OPDI_EXPLORER_RELEASE` | The release folder — the one that holds `published/`. An `s3://` address or a local path. **Required.** |
 | `OPDI_S3_ENDPOINT` | The S3 endpoint the release is on. Omit for AWS itself. |
 | `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | The key that can read the release. |
-| `OPDI_EXPLORER_FROM_DAY` | Optional, `YYYY-MM-DD`. Days before this one are left out everywhere: the day picker, the per-day chart, and every example. |
-| `OPDI_TRACKS` | Optional. Where flight tracks are read from: a folder of raw state vectors, one sub-folder per hour named `hour=<unix hour>`. Without it, step 4 draws a flight from its events alone. |
+| `OPDI_EXPLORER_FROM_DAY` | Optional, `YYYY-MM-DD`. Days before this one are not saved. |
+| `OPDI_TRACKS` | Optional. Where flight tracks are read from: a folder of raw state vectors, one sub-folder per hour named `hour=<unix hour>`. Without it, the showcase flights are saved without tracks and step 4 draws them from their events alone. |
 | `OPDI_TRACKS_ENDPOINT` | The endpoint the tracks are on. Defaults to `OPDI_S3_ENDPOINT`. |
 | `OPDI_TRACKS_KEY_ID`, `OPDI_TRACKS_SECRET` | The key for the tracks, when it is not the release's key. |
 | `OPDI_EXPLORER_ENV_FILE` | Optional. A file of `NAME = value` lines holding any of the above, for a machine where the keys already live in a file. Keep that file outside the repository. |
-| `OPDI_EXPLORER_MEMORY` | DuckDB's memory limit. Default `2GB`; lower it on a small host. |
+| `OPDI_EXPLORER_MEMORY` | DuckDB's memory limit. Default `2GB`. |
 
 ### Tracks
 
-Step 4 can draw a flight on the position reports it was built from. Those are
-raw state vectors: one row a second per aircraft, not cleaned and not split
-into flights. The app reads the hours between the flight's first and last
-report for that one aircraft and thins them to at most 4,000 points for
-drawing. Expect a couple of seconds per hour of flight the first time a flight
-is opened; it is remembered after that. Flights longer than 20 hours get no
-track. If the track cannot be read, the flight is drawn from its events alone
-and the page says why.
+Step 4 draws a flight on the position reports it was built from: raw state
+vectors, one row a second per aircraft. The build script reads the hours
+between each showcase flight's first and last report for that one aircraft
+and thins them to at most 4,000 points. Flights longer than 20 hours get no
+track. A track that cannot be read is skipped with a line in the build's
+output, and the page draws that flight from its events alone.
 
 ## Keys and secrets
 
-**No key belongs in this repository.** The code holds none and reads them only
-from the environment, from the hosting platform's secrets, or from a file you
-name with `OPDI_EXPLORER_ENV_FILE`.
+**No key belongs in this repository, and the app needs none.** Only the build
+script reads the release, with a key from the environment, from
+`.streamlit/secrets.toml`, or from a file you name with
+`OPDI_EXPLORER_ENV_FILE`.
 
 - `.gitignore` excludes `.env`, `*.env`, `env`, and `.streamlit/secrets.toml`.
   Do not force-add them.
-- `.streamlit/secrets.toml.example` shows the names to set. Copy it to
-  `.streamlit/secrets.toml` for local use; that copy is ignored by git.
-- A hosted app gives everyone who can open it read access to the release
-  through the key you configured. Use a key that can read only what the app
-  should show, and decide who may open the app before you deploy it.
+- `cache/` holds answers only: no key, endpoint or bucket name.
+- Whoever can read this repository can read the saved answers.
 
 ## Hosting it
 
 On a platform that runs Streamlit apps from a repository, point it at
-`streamlit_app.py` and enter the settings above as the platform's secrets
-(top-level names, as in `.streamlit/secrets.toml.example`). The app copies
-them into its environment when it starts. Set `OPDI_EXPLORER_MEMORY` to fit
-the host.
+`streamlit_app.py`. Enter no secrets: the app serves the committed `cache/`.
 
 ## Tests
 
@@ -113,8 +121,9 @@ the host.
 .venv/bin/python -m pytest
 ```
 
-The tests build a small release and a slice of state vectors on local disk.
-They need no network and no key.
+The tests build a small release and a slice of state vectors on local disk,
+build a cache from them, and then run every step against the cache with the
+release taken away. They need no network and no key.
 
 ## Where the wording comes from
 
