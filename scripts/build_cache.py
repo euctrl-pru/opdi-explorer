@@ -1,0 +1,49 @@
+"""Save every answer OPDI Explorer shows into `cache/`.
+
+Run on a machine that has the release's key; the app itself then needs none:
+
+    python scripts/build_cache.py [--out cache]
+
+The release settings (`OPDI_EXPLORER_RELEASE`, `OPDI_S3_ENDPOINT`, the key,
+optionally `OPDI_TRACKS` for tracks) come from the environment, or from
+`.streamlit/secrets.toml` for any not set there.
+"""
+
+import argparse
+import os
+import sys
+import tomllib
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def _secrets_to_environment() -> None:
+    path = ROOT / ".streamlit" / "secrets.toml"
+    if not path.exists():
+        return
+    with path.open("rb") as f:
+        for name, value in tomllib.load(f).items():
+            if isinstance(value, str) and name not in os.environ:
+                os.environ[name] = value
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--out", type=Path, default=ROOT / "cache",
+                        help="Where to write the cache (default: cache/).")
+    out = parser.parse_args().out
+
+    _secrets_to_environment()
+    sys.path.insert(0, str(ROOT / "src"))
+    from opdi_explorer import build, config
+
+    if not config.RELEASE:
+        sys.exit("Set OPDI_EXPLORER_RELEASE (see .streamlit/secrets.toml.example).")
+    if not config.TRACKS:
+        print("OPDI_TRACKS is not set: flights are saved without tracks.")
+    build.run(out, log=lambda line: print(line, flush=True))
+
+
+if __name__ == "__main__":
+    main()
