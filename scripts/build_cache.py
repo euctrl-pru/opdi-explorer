@@ -2,7 +2,7 @@
 
 Run on a machine that has the release's key; the app itself then needs none:
 
-    python scripts/build_cache.py [--out cache]
+    python scripts/build_cache.py [--out cache] [--resume]
 
 The release settings (`OPDI_EXPLORER_RELEASE`, `OPDI_S3_ENDPOINT`, the key,
 optionally `OPDI_TRACKS` for tracks) come from the environment, or from
@@ -32,7 +32,10 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--out", type=Path, default=ROOT / "cache",
                         help="Where to write the cache (default: cache/).")
-    out = parser.parse_args().out
+    parser.add_argument("--resume", action="store_true",
+                        help="Keep the days a failed build finished.")
+    options = parser.parse_args()
+    out = options.out
 
     _secrets_to_environment()
     sys.path.insert(0, str(ROOT / "src"))
@@ -42,7 +45,8 @@ def main() -> None:
         sys.exit("Set OPDI_EXPLORER_RELEASE (see .streamlit/secrets.toml.example).")
     if not config.TRACKS:
         print("OPDI_TRACKS is not set: flights are saved without tracks.")
-    build.run(out, log=lambda line: print(line, flush=True))
+    build.run(out, log=lambda line: print(line, flush=True),
+              resume=options.resume)
 
 
 if __name__ == "__main__":

@@ -95,3 +95,58 @@ def test_the_ring_picker_answer_is_saved_without_the_40nm_type(
     out = tmp_path / "cache"
     build.run(out, log=lambda *_: None)
     assert cache.load(out, "top_airports_for", (DAY, "xing-40nm"), {}).frame.empty
+
+
+def test_a_failed_read_is_tried_again(explorer_release, state_vectors,
+                                      tmp_path, monkeypatch):
+    import duckdb
+
+    from opdi_explorer import data
+
+    real, calls = data.day_numbers, []
+
+    def flaky(*args, **kwargs):
+        calls.append(1)
+        if len(calls) == 1:
+            raise duckdb.IOException("Could not resolve hostname")
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(data, "day_numbers", flaky)
+    monkeypatch.setattr(build, "_sleep", lambda s: None)
+    build.run(tmp_path / "cache", log=lambda *_: None)
+    assert len(calls) == 2
+    assert cache.exists(tmp_path / "cache")
+
+
+def test_a_build_that_fails_can_be_resumed(explorer_release, state_vectors,
+                                           tmp_path, monkeypatch):
+    out = tmp_path / "cache"
+    real = cache.write_manifest
+
+    def broken(*_):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(cache, "write_manifest", broken)
+    with pytest.raises(OSError):
+        build.run(out, log=lambda *_: None)
+    monkeypatch.setattr(cache, "write_manifest", real)
+
+    days_built = []
+    real_day = build.day
+    monkeypatch.setattr(build, "day", lambda *a: days_built.append(a) or
+                        real_day(*a))
+    build.run(out, log=lambda *_: None, resume=True)
+    assert days_built == []                 # the finished day was kept
+    assert cache.exists(out)
+    cache.load(out, "day_numbers", (DAY,), {})
+
+
+def test_a_flight_in_several_categories_is_fetched_once(
+        explorer_release, state_vectors, tmp_path, monkeypatch):
+    from opdi_explorer import tracks
+
+    real, fetched = tracks.fetch, []
+    monkeypatch.setattr(tracks, "fetch", lambda icao24, *a, **k:
+                        fetched.append(icao24) or real(icao24, *a, **k))
+    build.run(tmp_path / "cache", log=lambda *_: None)
+    assert fetched and len(fetched) == len(set(fetched))

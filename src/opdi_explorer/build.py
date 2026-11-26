@@ -8,12 +8,24 @@ order, each fed by the ones before.
 """
 
 import datetime as dt
+import json
 import shutil
 import time
 from pathlib import Path
 from typing import Callable, Dict, List
 
+import duckdb
+
 from opdi_explorer import cache, config, data, release, tracks
+
+#: Seconds to wait before each new try of a read that failed on the network.
+#: A build of every day with tracks takes hours; one dropped connection or
+#: failed name lookup must not end it.
+RETRY_WAITS = (10, 30, 90)
+_sleep = time.sleep
+
+#: Written in a day's folder once the day is complete; `--resume` skips it.
+_DONE = ".done"
 
 #: Showcase flights kept per day, over all categories together.
 MAX_SHOWCASE_FLIGHTS = 25
@@ -66,13 +78,28 @@ def _spread(found: Dict[str, List[dict]], limit: int) -> Dict[str, List[dict]]:
     return kept
 
 
+def _retry(read: Callable, log: Callable):
+    """`read()`, tried again after each wait in `RETRY_WAITS` when it fails
+    on the network."""
+    for wait in RETRY_WAITS + (None,):
+        try:
+            return read()
+        except duckdb.IOException as error:
+            if wait is None:
+                raise
+            log(f"  read failed ({str(error).splitlines()[0][:120]}); "
+                f"trying again in {wait} s")
+            _sleep(wait)
+
+
 def day(root: Path, when: dt.date, log: Callable) -> int:
     """Save one day's answers under *root*; returns how many."""
     saved = 0
 
     def ask(name, *args, **kwargs):
         nonlocal saved
-        result = getattr(data, name)(when, *args, **kwargs)
+        result = _retry(lambda: getattr(data, name)(when, *args, **kwargs),
+                        log)
         cache.save(root, name, (when,) + args, kwargs, result)
         saved += 1
         return result
@@ -101,10 +128,11 @@ def day(root: Path, when: dt.date, log: Callable) -> int:
     if not example.empty:
         ask("flight_events", str(example.iloc[0]["flight_id"]))
 
-    results = {c: data.showcase(when, c, n=SHOWCASE_PER_CATEGORY)
-               for c in data.SHOWCASE}
+    results = {c: _retry(lambda c=c: data.showcase(
+        when, c, n=SHOWCASE_PER_CATEGORY), log) for c in data.SHOWCASE}
     kept = _spread({c: r.frame.to_dict("records") for c, r in results.items()},
                    MAX_SHOWCASE_FLIGHTS)
+    done = set()
     for category, rows in kept.items():
         frame = results[category].frame
         ids = [r["flight_id"] for r in rows]
@@ -114,6 +142,9 @@ def day(root: Path, when: dt.date, log: Callable) -> int:
         saved += 1
         for row in rows:
             fid = str(row["flight_id"])
+            if fid in done:          # also in an earlier category
+                continue
+            done.add(fid)
             ask("flight_events", fid)
             if config.TRACKS:
                 try:
@@ -128,31 +159,40 @@ def _size(path: Path) -> int:
     return sum(p.stat().st_size for p in path.rglob("*") if p.is_file())
 
 
-def run(out: Path, log: Callable = print) -> dict:
+def run(out: Path, log: Callable = print, resume: bool = False) -> dict:
     """Rebuild the cache at *out* from the release; returns the manifest.
 
-    Built beside *out* and swapped in at the end, so a failed build leaves
-    the old cache as it was, and a rebuild leaves no day the release no
-    longer lists.
+    Built beside *out* (in `<out>.tmp`) and swapped in at the end, so a
+    failed build leaves the old cache as it was, and a rebuild leaves no day
+    the release no longer lists. A failed build keeps `<out>.tmp`: with
+    *resume*, the days it finished are kept and the rest are built.
     """
     out = Path(out)
-    days = release.days()
+    catalogue = release.catalogue()
+    days = list(catalogue["day"])
     if not days:
         raise RuntimeError(release.catalogue_error()
                            or "The release lists no published days.")
     tmp = out.with_name(out.name + ".tmp")
-    shutil.rmtree(tmp, ignore_errors=True)
+    if not resume:
+        shutil.rmtree(tmp, ignore_errors=True)
     try:
-        cache.save(tmp, "days_trend", (), {}, data.days_trend())
+        cache.save(tmp, "days_trend", (), {}, _retry(data.days_trend, log))
         answers = 1
         for when in days:
+            folder = tmp / f"{when:%Y-%m-%d}"
+            if (folder / _DONE).exists():
+                n = len(json.loads((folder / "sql.json").read_text()))
+                answers += n
+                log(f"{when}: kept from the earlier build ({n} answers)")
+                continue
+            shutil.rmtree(folder, ignore_errors=True)   # a half-built day
             started = time.time()
             n = day(tmp, when, log)
+            (folder / _DONE).touch()
             answers += n
-            log(f"{when}: {n} answers, "
-                f"{_size(tmp / f'{when:%Y-%m-%d}') / 1e6:.1f} MB, "
+            log(f"{when}: {n} answers, {_size(folder) / 1e6:.1f} MB, "
                 f"{time.time() - started:.0f} s")
-        catalogue = release.catalogue()
         manifest = {
             "built_at": dt.datetime.now(dt.timezone.utc).isoformat(
                 timespec="seconds"),
@@ -167,8 +207,11 @@ def run(out: Path, log: Callable = print) -> dict:
         }
         cache.write_manifest(tmp, manifest)
     except BaseException:
-        shutil.rmtree(tmp, ignore_errors=True)
+        log(f"The build stopped. Finished days are kept in {tmp}; run again "
+            "with --resume to build only the rest.")
         raise
+    for marker in tmp.glob(f"*/{_DONE}"):
+        marker.unlink()
     shutil.rmtree(out, ignore_errors=True)
     tmp.rename(out)
     log(f"Total: {answers} answers, {manifest['tracks']} tracks, "

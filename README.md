@@ -62,8 +62,11 @@ cp .streamlit/secrets.toml.example .streamlit/secrets.toml   # then fill it in
 
 The script takes the settings below from the environment, or from
 `.streamlit/secrets.toml` for any not set there. It rebuilds the whole folder
-each time: build into a temporary folder, then swap it in, so a failed build
-leaves the old cache as it was. Commit `cache/` afterwards.
+each time: build into `cache.tmp/`, then swap it in, so a failed build leaves
+the old cache as it was. A read that fails on the network is tried again a few
+times; if the build still stops, `--resume` keeps the days it finished and
+builds the rest. With tracks a full build takes hours. Commit `cache/`
+afterwards.
 
 ## Run it
 
