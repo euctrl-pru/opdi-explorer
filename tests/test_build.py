@@ -79,3 +79,19 @@ def test_an_unreadable_release_raises_with_the_reason(tmp_path, monkeypatch):
     with pytest.raises(RuntimeError):
         build.run(tmp_path / "cache", log=lambda *_: None)
     assert not (tmp_path / "cache").exists()
+
+
+def test_the_ring_picker_answer_is_saved_without_the_40nm_type(
+        explorer_release, state_vectors, tmp_path):
+    """The Distance rings chart always asks for `xing-40nm` airports, also on
+    a day that has only another ring."""
+    import pandas as pd
+
+    path = (explorer_release / "published" / "flight_events"
+            / "flight_events_20260428.parquet")
+    events = pd.read_parquet(path)
+    events["type"] = events["type"].replace("xing-40nm", "xing-50nm")
+    events.to_parquet(path)
+    out = tmp_path / "cache"
+    build.run(out, log=lambda *_: None)
+    assert cache.load(out, "top_airports_for", (DAY, "xing-40nm"), {}).frame.empty

@@ -34,6 +34,9 @@ PER_DAY = (
     "runway_airports",
 )
 
+#: The ring whose arrival bearings the Distance rings chart draws.
+RING = "xing-40nm"
+
 #: The answers asked once per event type of the day.
 PER_TYPE = ("sample_row", "where", "by_hour", "top_airports_for")
 
@@ -82,10 +85,14 @@ def day(root: Path, when: dt.date, log: Callable) -> int:
     for t in types:
         ask("sample_events", type_=t)
         for name in PER_TYPE:
-            result = ask(name, t)
-            if name == "top_airports_for" and t == "xing-40nm":
-                for airport in result.frame["airport"]:
-                    ask("arrival_bearings", str(airport))
+            ask(name, t)
+
+    # The Distance rings chart always shows the 40 NM ring, whichever ring
+    # was chosen, so its airports are asked for even on a day without it.
+    rings = (ask("top_airports_for", RING) if RING not in types
+             else cache.load(root, "top_airports_for", (when, RING), {}))
+    for airport in rings.frame["airport"]:
+        ask("arrival_bearings", str(airport))
 
     for airport in answers["runway_airports"].frame["airport"]:
         ask("runway_use", str(airport))

@@ -185,28 +185,48 @@ def test_a_category_with_no_flights_says_so(explorer_cache_no_point_merge):
     assert any("No such flight" in i.value for i in at.info)
 
 
-def _options(widget):
-    return list(widget.options)
+def _pickers(at):
+    return [w for w in list(at.selectbox) + list(at.radio)]
+
+
+def _walk(at, step, done=(), depth=0):
+    """Choose every option of every picker, and of every picker that choice
+    brings up, so no reachable answer goes untried."""
+    labels = [w.label for w in _pickers(at) if w.label not in done]
+    for label in labels:
+        widget = next((w for w in _pickers(at) if w.label == label), None)
+        if widget is None:
+            continue
+        for option in list(widget.options):
+            widget = next((w for w in _pickers(at) if w.label == label), None)
+            if widget is None or option not in widget.options:
+                break
+            at = widget.set_value(option).run()
+            where = (step, label, option)
+            assert not at.exception, (where, [e.value for e in at.exception])
+            assert not at.error, (where, [e.value for e in at.error])
+            if depth < 3:
+                at = _walk(at, step, set(done) | set(labels), depth + 1)
+    return at
 
 
 def test_every_picker_option_has_an_answer(explorer_cache):
     """Every option of every picker, on every step, was saved."""
     for step in STEPS:
-        at = run_step(step)
-        todo = [(type(w).__name__, w.label) for w in list(at.selectbox)
-                + list(at.radio)]
-        for kind, label in todo:
-            boxes = at.selectbox if kind == "Selectbox" else at.radio
-            matches = [w for w in boxes if w.label == label]
-            if not matches:
-                continue
-            for option in _options(matches[0]):
-                matches = [w for w in (at.selectbox if kind == "Selectbox"
-                                       else at.radio) if w.label == label]
-                if not matches:
-                    break
-                at = matches[0].set_value(option).run()
-                assert not at.exception, (step, label, option,
-                                          [e.value for e in at.exception])
-                assert not at.error, (step, label, option,
-                                      [e.value for e in at.error])
+        _walk(run_step(step), step)
+
+
+def test_the_ring_chart_on_a_day_without_40nm_draws_nothing_not_an_error(
+        explorer_release, state_vectors, monkeypatch):
+    import pandas as pd
+
+    from .conftest import _serve_cache
+
+    path = (explorer_release / "published" / "flight_events"
+            / "flight_events_20260428.parquet")
+    events = pd.read_parquet(path)
+    events["type"] = events["type"].replace("xing-40nm", "xing-50nm")
+    events.to_parquet(path)
+    _serve_cache(explorer_release, monkeypatch)
+    at = _walk(run_step("events"), "events")
+    assert not at.exception

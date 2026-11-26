@@ -8,3 +8,6 @@ __pycache__/
 *.pyc
 .venv/
 .pytest_cache/
+
+# A build in progress, or one that was killed.
+cache.tmp/

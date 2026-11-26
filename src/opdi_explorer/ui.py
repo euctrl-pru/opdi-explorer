@@ -43,7 +43,12 @@ def has_airports() -> bool:
     return bool(cache.manifest(config.CACHE_DIR).get("has_airports", False))
 
 
-@st.cache_data(ttl=3600, show_spinner=False)
+#: Answers kept in memory, for all visitors together. Bounded: a small host
+#: has about 1 GB, and a saved answer is quick to read again.
+_KEEP = 100
+
+
+@st.cache_data(ttl=3600, max_entries=_KEEP, show_spinner=False)
 def _load(root: str, name: str, args: tuple, kwargs: tuple) -> data.Result:
     return cache.load(Path(root), name, args, dict(kwargs))
 
