@@ -1,0 +1,8 @@
+{
+ "days_trend__66673287205e": {
+  "name": "days_trend",
+  "args": [],
+  "kwargs": {},
+  "sql": "SELECT day, flights, events\nFROM read_parquet('catalogue.parquet')\nORDER BY day"
+ }
+}
