@@ -1,5 +1,7 @@
 """Picking one flight, and the day's questions across flights."""
 
+import datetime as dt
+
 import pytest
 
 from opdi_explorer import data
@@ -137,3 +139,67 @@ def test_the_event_sample_can_keep_one_type_or_the_measured_rows(
     # Three holdings and one point-merge leg carry a measurement of their own.
     assert sorted(measured["type"]) == ["holding-end"] * 3 + ["pms-leg-exit"]
     assert measured["holding_duration_s"].notna().sum() == 3
+
+
+def _set_times(release, flight_id, **times):
+    """Change one flight's timing columns in the published flight list."""
+    import pandas as pd
+
+    path = (release / "published" / "flight_list"
+            / "flight_list_20260428.parquet")
+    fl = pd.read_parquet(path)
+    for column, value in times.items():
+        fl.loc[fl["flight_id"] == flight_id, column] = value
+    fl.to_parquet(path)
+    return fl[fl["flight_id"] == flight_id].iloc[0]
+
+
+def _offered(flight_id):
+    return any(flight_id in set(data.showcase(DAY, c).frame["flight_id"])
+               for c in data.SHOWCASE)
+
+
+def test_every_showcase_flight_has_its_four_times_in_order(explorer_release):
+    import pandas as pd
+
+    fl = pd.read_parquet(explorer_release / "published" / "flight_list"
+                         / "flight_list_20260428.parquet").set_index("flight_id")
+    offered = {f for c in data.SHOWCASE
+               for f in data.showcase(DAY, c).frame["flight_id"]}
+    assert offered
+    for fid in offered:
+        f = fl.loc[fid]
+        assert f["aobt"] < f["atot"] < f["aldt"] < f["aibt"], fid
+
+
+@pytest.mark.parametrize("missing", ["aobt", "atot", "aldt", "aibt"])
+def test_a_flight_missing_a_time_is_not_offered(explorer_release, missing):
+    assert _offered("H1")
+    _set_times(explorer_release, "H1", **{missing: pd_nat()})
+    assert not _offered("H1")
+
+
+def test_a_flight_whose_times_are_out_of_order_is_not_offered(
+        explorer_release):
+    f = _set_times(explorer_release, "H1")
+    _set_times(explorer_release, "H1",
+               aibt=f["aldt"] - dt.timedelta(minutes=1))
+    assert not _offered("H1")
+
+
+@pytest.mark.parametrize("column, minutes", [
+    ("aobt", -3 * 60),      # off blocks three hours before take-off
+    ("aibt", 3 * 60)])      # in blocks three hours after landing
+def test_a_flight_with_an_implausible_taxi_is_not_offered(
+        explorer_release, column, minutes):
+    f = _set_times(explorer_release, "H1")
+    near = f["atot"] if column == "aobt" else f["aldt"]
+    _set_times(explorer_release, "H1",
+               **{column: near + dt.timedelta(minutes=minutes)})
+    assert not _offered("H1")
+
+
+def pd_nat():
+    import pandas as pd
+
+    return pd.NaT

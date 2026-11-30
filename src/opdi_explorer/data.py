@@ -745,6 +745,21 @@ _SHOWCASE_SQL = {
         "|| ' go-arounds'"),
 }
 
+#: Longest taxi believed, in minutes, from off-block to take-off and from
+#: landing to in-block. A longer one is a block time taken from the wrong
+#: stop (a stand visit before or after the flight), not a slow taxi.
+MAX_TAXI_OUT_MIN = 90
+MAX_TAXI_IN_MIN = 60
+
+#: Every flight offered has its whole ground-to-ground story: off block, take
+#: off, landing and in block, in that order, with believable taxis between.
+_TIMED = (
+    "f.aobt IS NOT NULL AND f.atot IS NOT NULL "
+    "AND f.aldt IS NOT NULL AND f.aibt IS NOT NULL "
+    "AND f.aobt < f.atot AND f.atot < f.aldt AND f.aldt < f.aibt "
+    f"AND date_diff('minute', f.aobt, f.atot) <= {MAX_TAXI_OUT_MIN} "
+    f"AND date_diff('minute', f.aldt, f.aibt) <= {MAX_TAXI_IN_MIN}")
+
 #: Flights longer than this get no track, so they are not offered.
 MAX_FLIGHT_HOURS = 20
 
@@ -791,6 +806,7 @@ def showcase(day, category: str, n: int = 5) -> Result:
         FROM {{flight_list}} f
         JOIN c USING (flight_id)
         WHERE {keep}
+          AND {_TIMED}
           AND date_diff('minute', f.first_seen, f.last_seen)
               < {{max_hours}} * 60
         ORDER BY score DESC, c.events DESC, f.flight_id
