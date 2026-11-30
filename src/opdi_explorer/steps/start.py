@@ -81,11 +81,19 @@ def render() -> None:
     st.subheader("The days of this release")
     trend = ui.ask("days_trend")
     built = cache.manifest(config.CACHE_DIR)
-    from_day = built.get("from_day")
+    from_day, to_day = built.get("from_day"), built.get("to_day")
+    shown = f"**{len(trend.frame)} day{'' if len(trend.frame) == 1 else 's'}** shown"
+    if from_day and to_day:
+        span = (f"{shown}, from {dt.date.fromisoformat(from_day):%d %B %Y} "
+                f"to {dt.date.fromisoformat(to_day):%d %B %Y}. ")
+    elif from_day:
+        span = f"{shown}, from {dt.date.fromisoformat(from_day):%d %B %Y} on. "
+    elif to_day:
+        span = f"{shown}, up to {dt.date.fromisoformat(to_day):%d %B %Y}. "
+    else:
+        span = f"The release holds **{len(trend.frame)} days**. "
     st.markdown(
-        (f"**{len(trend.frame)} day{'' if len(trend.frame) == 1 else 's'}** shown, from "
-         f"{dt.date.fromisoformat(from_day):%d %B %Y} on. " if from_day else
-         f"The release holds **{len(trend.frame)} days**. ")
+        span
         + "Each has its own pair of files, so a day can be read without the "
           "others. Pick another day at the top right at any time.")
     ui.chart(charts.days_trend(trend.frame, "flights", "flights"), trend,

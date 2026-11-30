@@ -12,6 +12,7 @@ it (the app itself reads only `CACHE_DIR`):
 ``AWS_ACCESS_KEY_ID``,      The key for the release.
 ``AWS_SECRET_ACCESS_KEY``
 ``OPDI_EXPLORER_FROM_DAY``  Optional ``YYYY-MM-DD``: leave out earlier days.
+``OPDI_EXPLORER_TO_DAY``    Optional ``YYYY-MM-DD``: leave out later days.
 ``OPDI_TRACKS``             Optional: where flight tracks are read from (a
                             folder of ``hour=<unix hour>/`` state vectors).
 ``OPDI_TRACKS_ENDPOINT``    The endpoint the tracks are on; defaults to
@@ -88,6 +89,11 @@ S3_ENDPOINT = os.environ.get("OPDI_S3_ENDPOINT") or None
 #: which is always drawn from a listed day.
 FROM_DAY = day_from(os.environ.get("OPDI_EXPLORER_FROM_DAY"),
                     "OPDI_EXPLORER_FROM_DAY")
+
+#: The last published day shown; later days are left out the same way. With
+#: `FROM_DAY`, it keeps the cache to one stretch of days, e.g. one month.
+TO_DAY = day_from(os.environ.get("OPDI_EXPLORER_TO_DAY"),
+                  "OPDI_EXPLORER_TO_DAY")
 
 #: Where a single flight's track is read from: raw state vectors, one folder
 #: per hour (`hour=<unix hour>/`). Unset, flights are drawn from their events

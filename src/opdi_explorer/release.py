@@ -38,7 +38,7 @@ def catalogue() -> pd.DataFrame:
     from opdi_explorer import read
 
     now = time.time()
-    key = (base(), config.FROM_DAY)
+    key = (base(), config.FROM_DAY, config.TO_DAY)
     if (_catalogue["key"] == key
             and now - _catalogue["at"] < _CATALOGUE_TTL_S):
         return _catalogue["frame"]
@@ -56,6 +56,9 @@ def catalogue() -> pd.DataFrame:
         # Left out here, at the one place every list of days comes from, so
         # no page can offer -- or take an example from -- an earlier day.
         frame = frame[[d >= config.FROM_DAY for d in frame["day"]]
+                      ].reset_index(drop=True)
+    if config.TO_DAY is not None:
+        frame = frame[[d <= config.TO_DAY for d in frame["day"]]
                       ].reset_index(drop=True)
     _catalogue.update(at=now, key=key, frame=frame, error=error)
     return frame

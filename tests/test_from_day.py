@@ -81,3 +81,33 @@ def test_the_setting_is_a_date():
     assert config.day_from("", "X") is None and config.day_from(None, "X") is None
     with pytest.raises(ValueError, match="YYYY-MM-DD"):
         config.day_from("July 2026", "OPDI_EXPLORER_FROM_DAY")
+
+
+def test_days_after_the_last_day_are_left_out_everywhere(two_days,
+                                                         monkeypatch):
+    monkeypatch.setattr(config, "TO_DAY", EARLIER)
+    assert release.days() == [EARLIER]
+    assert list(data.days_trend().frame["day"]) == [EARLIER]
+
+
+def test_the_last_day_itself_is_kept(two_days, monkeypatch):
+    monkeypatch.setattr(config, "TO_DAY", DAY)
+    assert release.days() == [EARLIER, DAY]
+
+
+def test_changing_the_last_day_is_not_answered_from_memory(two_days,
+                                                           monkeypatch):
+    assert len(release.days()) == 2
+    monkeypatch.setattr(config, "TO_DAY", EARLIER)
+    assert len(release.days()) == 1
+
+
+def test_the_start_says_the_first_and_last_day_shown(two_days, monkeypatch):
+    monkeypatch.setattr(config, "FROM_DAY", EARLIER)
+    monkeypatch.setattr(config, "TO_DAY", EARLIER)
+    _serve_cache(two_days, monkeypatch)
+    monkeypatch.setattr(config, "FROM_DAY", None)   # the app has no setting
+    monkeypatch.setattr(config, "TO_DAY", None)
+    at = run_step("start")
+    assert not at.exception
+    assert "1 day** shown, from 03 April 2026 to 03 April 2026" in all_text(at)

@@ -85,6 +85,7 @@ cache folder.
 | `OPDI_S3_ENDPOINT` | The S3 endpoint the release is on. Omit for AWS itself. |
 | `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | The key that can read the release. |
 | `OPDI_EXPLORER_FROM_DAY` | Optional, `YYYY-MM-DD`. Days before this one are not saved. |
+| `OPDI_EXPLORER_TO_DAY` | Optional, `YYYY-MM-DD`. Days after this one are not saved. |
 | `OPDI_TRACKS` | Optional. Where flight tracks are read from: a folder of raw state vectors, one sub-folder per hour named `hour=<unix hour>`. Without it, the showcase flights are saved without tracks and step 4 draws them from their events alone. |
 | `OPDI_TRACKS_ENDPOINT` | The endpoint the tracks are on. Defaults to `OPDI_S3_ENDPOINT`. |
 | `OPDI_TRACKS_KEY_ID`, `OPDI_TRACKS_SECRET` | The key for the tracks, when it is not the release's key. |

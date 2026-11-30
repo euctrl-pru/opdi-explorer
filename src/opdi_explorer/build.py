@@ -201,6 +201,8 @@ def run(out: Path, log: Callable = print, resume: bool = False) -> dict:
             "days": [f"{d:%Y-%m-%d}" for d in days],
             "from_day": (f"{config.FROM_DAY:%Y-%m-%d}"
                          if config.FROM_DAY else None),
+            "to_day": (f"{config.TO_DAY:%Y-%m-%d}"
+                       if config.TO_DAY else None),
             "answers": answers,
             "tracks": sum(1 for _ in tmp.rglob("tracks/*.parquet")),
             "has_airports": bool(data.has_airports()),
