@@ -65,8 +65,9 @@ The script takes the settings below from the environment, or from
 each time: build into `cache.tmp/`, then swap it in, so a failed build leaves
 the old cache as it was. A read that fails on the network is tried again a few
 times; if the build still stops, `--resume` keeps the days it finished and
-builds the rest. With tracks a full build takes hours. Commit `cache/`
-afterwards.
+builds the rest. Add `--reselect` to pick the kept days' showcase flights
+again after the rule for picking them changed; only that part of each day is
+redone. With tracks a full build takes hours. Commit `cache/` afterwards.
 
 ## Run it
 

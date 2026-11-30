@@ -128,6 +128,25 @@ def day(root: Path, when: dt.date, log: Callable) -> int:
     if not example.empty:
         ask("flight_events", str(example.iloc[0]["flight_id"]))
 
+    saved += pick_flights(root, when, log)
+    return saved
+
+
+def pick_flights(root: Path, when: dt.date, log: Callable) -> int:
+    """Pick the day's showcase flights and save each one's events and track.
+
+    Events and tracks already saved under *root* are kept, not read again,
+    and the tracks of flights no longer picked are removed. Returns how many
+    answers were saved.
+    """
+    saved = 0
+
+    def ask(name, *args, **kwargs):
+        result = _retry(lambda: getattr(data, name)(when, *args, **kwargs),
+                        log)
+        cache.save(root, name, (when,) + args, kwargs, result)
+        return result
+
     results = {c: _retry(lambda c=c: data.showcase(
         when, c, n=SHOWCASE_PER_CATEGORY), log) for c in data.SHOWCASE}
     kept = _spread({c: r.frame.to_dict("records") for c, r in results.items()},
@@ -145,13 +164,22 @@ def day(root: Path, when: dt.date, log: Callable) -> int:
             if fid in done:          # also in an earlier category
                 continue
             done.add(fid)
-            ask("flight_events", fid)
-            if config.TRACKS:
+            try:
+                cache.load(root, "flight_events", (when, fid), {})
+            except cache.Missing:
+                ask("flight_events", fid)
+                saved += 1
+            if config.TRACKS and not cache._track_path(root, when,
+                                                       fid).exists():
                 try:
                     cache.save_track(root, when, fid, tracks.thin(tracks.fetch(
                         row["icao24"], row["first_seen"], row["last_seen"])))
                 except tracks.TrackUnavailable as reason:
                     log(f"  no track for {fid}: {reason}")
+    wanted = {cache._track_path(root, when, fid) for fid in done}
+    for path in (Path(root) / f"{when:%Y-%m-%d}" / "tracks").glob("*.parquet"):
+        if path not in wanted:
+            path.unlink()
     return saved
 
 
@@ -159,13 +187,16 @@ def _size(path: Path) -> int:
     return sum(p.stat().st_size for p in path.rglob("*") if p.is_file())
 
 
-def run(out: Path, log: Callable = print, resume: bool = False) -> dict:
+def run(out: Path, log: Callable = print, resume: bool = False,
+        reselect: bool = False) -> dict:
     """Rebuild the cache at *out* from the release; returns the manifest.
 
     Built beside *out* (in `<out>.tmp`) and swapped in at the end, so a
     failed build leaves the old cache as it was, and a rebuild leaves no day
     the release no longer lists. A failed build keeps `<out>.tmp`: with
-    *resume*, the days it finished are kept and the rest are built.
+    *resume*, the days it finished are kept and the rest are built; with
+    *reselect* as well, a kept day's showcase flights are picked again under
+    the current rule, and only that part of the day is redone.
     """
     out = Path(out)
     catalogue = release.catalogue()
@@ -182,9 +213,12 @@ def run(out: Path, log: Callable = print, resume: bool = False) -> dict:
         for when in days:
             folder = tmp / f"{when:%Y-%m-%d}"
             if (folder / _DONE).exists():
+                if reselect:
+                    pick_flights(tmp, when, log)
                 n = len(json.loads((folder / "sql.json").read_text()))
                 answers += n
-                log(f"{when}: kept from the earlier build ({n} answers)")
+                log(f"{when}: kept from the earlier build ({n} answers"
+                    f"{', flights picked again' if reselect else ''})")
                 continue
             shutil.rmtree(folder, ignore_errors=True)   # a half-built day
             started = time.time()

@@ -2,7 +2,7 @@
 
 Run on a machine that has the release's key; the app itself then needs none:
 
-    python scripts/build_cache.py [--out cache] [--resume]
+    python scripts/build_cache.py [--out cache] [--resume [--reselect]]
 
 The release settings (`OPDI_EXPLORER_RELEASE`, `OPDI_S3_ENDPOINT`, the key,
 optionally `OPDI_TRACKS` for tracks) come from the environment, or from
@@ -34,6 +34,9 @@ def main() -> None:
                         help="Where to write the cache (default: cache/).")
     parser.add_argument("--resume", action="store_true",
                         help="Keep the days a failed build finished.")
+    parser.add_argument("--reselect", action="store_true",
+                        help="With --resume: pick the kept days' showcase "
+                             "flights again under the current rule.")
     options = parser.parse_args()
     out = options.out
 
@@ -46,7 +49,7 @@ def main() -> None:
     if not config.TRACKS:
         print("OPDI_TRACKS is not set: flights are saved without tracks.")
     build.run(out, log=lambda line: print(line, flush=True),
-              resume=options.resume)
+              resume=options.resume, reselect=options.reselect)
 
 
 if __name__ == "__main__":

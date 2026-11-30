@@ -150,3 +150,55 @@ def test_a_flight_in_several_categories_is_fetched_once(
                         fetched.append(icao24) or real(icao24, *a, **k))
     build.run(tmp_path / "cache", log=lambda *_: None)
     assert fetched and len(fetched) == len(set(fetched))
+
+
+def _built_then_failed(out, monkeypatch):
+    """A build whose day finished but which stopped before the swap."""
+    real = cache.write_manifest
+    monkeypatch.setattr(cache, "write_manifest",
+                        lambda *_: (_ for _ in ()).throw(OSError("disk full")))
+    with pytest.raises(OSError):
+        build.run(out, log=lambda *_: None)
+    monkeypatch.setattr(cache, "write_manifest", real)
+
+
+def test_a_kept_day_can_have_its_flights_picked_again(
+        explorer_release, state_vectors, tmp_path, monkeypatch):
+    """Picked again under the current rule; the day's other answers and the
+    tracks of flights still picked are kept, the others' tracks removed."""
+    from opdi_explorer import data, tracks
+
+    out = tmp_path / "cache"
+    _built_then_failed(out, monkeypatch)
+    tmp = out.with_name("cache.tmp")
+    before = set(cache.load(tmp, "showcase", (DAY, "Holding pattern"),
+                            {}).frame["flight_id"])
+    assert "H1" in before
+    gone = cache._track_path(tmp, DAY, "H1")
+    assert gone.exists()
+
+    # H1 no longer qualifies: it lost its in-block time.
+    import pandas as pd
+    path = (explorer_release / "published" / "flight_list"
+            / "flight_list_20260428.parquet")
+    fl = pd.read_parquet(path)
+    fl.loc[fl["flight_id"] == "H1", "aibt"] = pd.NaT
+    fl.to_parquet(path)
+
+    days_built, fetched = [], []
+    real_day, real_fetch = build.day, tracks.fetch
+    monkeypatch.setattr(build, "day", lambda *a: days_built.append(a) or
+                        real_day(*a))
+    monkeypatch.setattr(tracks, "fetch", lambda icao24, *a, **k:
+                        fetched.append(icao24) or real_fetch(icao24, *a, **k))
+    build.run(out, log=lambda *_: None, resume=True, reselect=True)
+
+    assert days_built == []                          # the day was kept
+    picked = {f for c in data.SHOWCASE for f in
+              cache.load(out, "showcase", (DAY, c), {}).frame["flight_id"]}
+    assert "H1" not in picked and picked
+    assert not cache._track_path(out, DAY, "H1").exists()
+    assert fetched == []                 # the rest were saved already
+    for fid in picked:
+        assert cache.load_track(out, DAY, fid) is not None
+    assert cache.manifest(out)["tracks"] == len(picked)
