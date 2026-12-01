@@ -3,7 +3,8 @@
 Generated, not written: copied from opdi-portal (feature/new-topics @ 8b59651)
 `content/data/_generated/flight_list_columns.md`, which is itself generated
 from the pipeline's `src/opdi/output/schema.py`. Do not edit by hand; regenerate
-when the dictionary changes.
+when the dictionary changes. Edited by hand since: the mentions of an airport
+code that is no longer in the data were removed.
 
 Each entry: column -> (type, unit, first sentence, full description).
 """
@@ -23,10 +24,10 @@ COLUMNS = {
         "Date of the flight: the day on which its track was first seen. A day's files hold the flights of that date. The flights of a track that holds several share the date of the track, also a flight that started after midnight."),
     'adep': ('string', '',
         'Departure airport, as its four-letter ICAO code.',
-        "Departure airport, as its four-letter ICAO code. 'OOA' (out of area) when the track began at the edge of the covered area, so the flight departed from somewhere outside it. This occurs only in data built with European coverage. NULL when no departure airport could be identified, which includes every overflight."),
+        "Departure airport, as its four-letter ICAO code. NULL when no departure airport could be identified, which includes every overflight."),
     'ades': ('string', '',
         'Destination airport, as its four-letter ICAO code.',
-        "Destination airport, as its four-letter ICAO code. 'OOA' (out of area) when the track ended at the edge of the covered area, so the flight continued to somewhere outside it. This occurs only in data built with European coverage. NULL when no destination airport could be identified, which includes every overflight."),
+        "Destination airport, as its four-letter ICAO code. NULL when no destination airport could be identified, which includes every overflight."),
     'adep_p': ('string', '',
         'Other airports near the start of the track that the flight could have left from, as a comma-separated list of ICAO codes, nearest first.',
         'Other airports near the start of the track that the flight could have left from, as a comma-separated list of ICAO codes, nearest first.'),
@@ -35,10 +36,10 @@ COLUMNS = {
         'Other airports near the end of the track that the flight could have gone to, as a comma-separated list of ICAO codes, nearest first.'),
     'adep_source': ('string', '',
         'How the departure airport was decided.',
-        "How the departure airport was decided. 'aerodrome': adep names the airport near which the track began, found from the position and height of its first reports. 'runway_event': adep was taken from a take-off detected on one of that airport's runways, which takes precedence over the first method. 'out_of_area': adep is 'OOA'. 'undetermined': no airport could be identified and adep is NULL, as for an overflight."),
+        "How the departure airport was decided. 'aerodrome': adep names the airport near which the track began, found from the position and height of its first reports. 'runway_event': adep was taken from a take-off detected on one of that airport's runways, which takes precedence over the first method. 'undetermined': no airport could be identified and adep is NULL, as for an overflight."),
     'ades_source': ('string', '',
-        "How the destination airport was decided, with the same four values as adep_source: 'aerodrome' (found from the last reports of the track), 'runway_event' (taken from a landing detected on one of the airport's runways), 'out_of_area' (ades is 'OOA') and 'undetermined' (ades is NULL).",
-        "How the destination airport was decided, with the same four values as adep_source: 'aerodrome' (found from the last reports of the track), 'runway_event' (taken from a landing detected on one of the airport's runways), 'out_of_area' (ades is 'OOA') and 'undetermined' (ades is NULL). The airports where a track that holds several flights stopped are always 'runway_event'."),
+        "How the destination airport was decided, with the same three values as adep_source: 'aerodrome' (found from the last reports of the track), 'runway_event' (taken from a landing detected on one of the airport's runways) and 'undetermined' (ades is NULL).",
+        "How the destination airport was decided, with the same three values as adep_source: 'aerodrome' (found from the last reports of the track), 'runway_event' (taken from a landing detected on one of the airport's runways) and 'undetermined' (ades is NULL). The airports where a track that holds several flights stopped are always 'runway_event'."),
     'registration': ('string', '',
         'Registration of the aircraft (its tail number), from the OpenSky aircraft database.',
         'Registration of the aircraft (its tail number), from the OpenSky aircraft database. NULL when the aircraft is not in that database.'),

@@ -230,3 +230,11 @@ def test_the_ring_chart_on_a_day_without_40nm_draws_nothing_not_an_error(
     _serve_cache(explorer_release, monkeypatch)
     at = _walk(run_step("events"), "events")
     assert not at.exception
+
+
+def test_the_flight_page_says_only_some_flights_are_offered(explorer_cache):
+    from opdi_explorer import build
+
+    text = all_text(run_step("flight"))
+    assert "a selection" in text
+    assert f"{build.MAX_SHOWCASE_FLIGHTS} flights" in text

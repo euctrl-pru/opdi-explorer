@@ -6,7 +6,7 @@ import pandas as pd
 import streamlit as st
 
 from opdi_explorer import config
-from opdi_explorer import cache, catalogue, charts, data, style, ui
+from opdi_explorer import build, cache, catalogue, charts, data, style, ui
 
 #: Minutes of track shown either side of a holding, go-around or leg.
 _MARGIN_MIN = 6
@@ -221,7 +221,11 @@ def render() -> None:
         "flight",
         "A flight's events make sense when you see them on the flight. Pick "
         "one below. Its track is read from OpenSky's raw position reports — "
-        "the data OPDI starts from — and its events are placed on it.")
+        "the data OPDI starts from — and its events are placed on it.\n\n"
+        f"Only a selection is offered, not every flight of the day: up to "
+        f"{build.MAX_SHOWCASE_FLIGHTS} flights a day, a few of each kind "
+        "below, each with its off-block, take-off, landing and in-block "
+        "times.")
 
     f, found = _pick(day)
     if found is not None:

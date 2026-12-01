@@ -162,7 +162,7 @@ def day_numbers(day) -> Result:
                (SELECT count(DISTINCT a) FROM (
                     SELECT adep AS a FROM {flight_list}
                     UNION ALL SELECT ades FROM {flight_list})
-                 WHERE a IS NOT NULL AND a <> 'OOA') AS airports,
+                 WHERE a IS NOT NULL) AS airports,
                (SELECT count(DISTINCT icao24) FROM {flight_list}) AS aircraft,
                (SELECT count(DISTINCT type) FROM {flight_events}) AS event_types
         """, day)
@@ -196,12 +196,12 @@ def airports_by_departures(day) -> Result:
         WITH movements AS (
             SELECT adep AS airport, count(*) AS departures, 0 AS arrivals
             FROM {flight_list}
-            WHERE movement_dep AND adep IS NOT NULL AND adep <> 'OOA'
+            WHERE movement_dep AND adep IS NOT NULL
             GROUP BY adep
             UNION ALL
             SELECT ades, 0, count(*)
             FROM {flight_list}
-            WHERE movement_arr AND ades IS NOT NULL AND ades <> 'OOA'
+            WHERE movement_arr AND ades IS NOT NULL
             GROUP BY ades
         )"""
     if has_airports():
@@ -231,7 +231,6 @@ def busiest_routes(day, n: int = 30) -> Result:
             SELECT adep, ades, count(*) AS flights
             FROM {flight_list}
             WHERE adep IS NOT NULL AND ades IS NOT NULL AND adep <> ades
-              AND adep <> 'OOA' AND ades <> 'OOA'
             GROUP BY adep, ades
             ORDER BY flights DESC, adep, ades
             LIMIT {n}
@@ -936,7 +935,7 @@ def level_share_in_descent(day, n: int = 25) -> Result:
         WITH arrived AS (
             SELECT flight_id, ades AS airport
             FROM {{flight_list}}
-            WHERE movement_arr AND ades IS NOT NULL AND ades <> 'OOA'
+            WHERE movement_arr AND ades IS NOT NULL
         ), lo AS (
             -- level time of the flights that count as arrivals, so the
             -- minutes and the arrivals they are divided by are the same
