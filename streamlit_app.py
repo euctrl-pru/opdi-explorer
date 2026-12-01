@@ -18,11 +18,12 @@ from opdi_explorer.steps import (  # noqa: E402
     across, events, flight, flight_list, start,
 )
 
-st.set_page_config(page_title="OPDI Explorer", page_icon="🧭", layout="wide",
+st.set_page_config(page_title="OPDI Explorer", page_icon=str(ui.MARK), layout="wide",
                    initial_sidebar_state="collapsed")
 
 if not cache.exists(config.CACHE_DIR):
     st.markdown(style.page_css(), unsafe_allow_html=True)
+    ui.logo()
     st.title("OPDI Explorer")
     st.info(
         "Explorer shows answers saved from a release, and none are saved in "

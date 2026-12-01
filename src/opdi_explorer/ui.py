@@ -69,6 +69,27 @@ def ask(name: str, *args, **kwargs) -> data.Result:
         st.stop()
 
 
+#: The OPDI logo: the mark and "OPDI", cut from the full logo, in a version
+#: for each theme -- navy letters on the light one, white on the dark one.
+ASSETS = Path(__file__).resolve().parent / "assets"
+MARK = ASSETS / "opdi-mark.png"
+
+
+def logo_for(theme: Optional[str]) -> Path:
+    """The logo that stands out on the *theme* ("light" or "dark")."""
+    return ASSETS / f"opdi-logo-{'dark' if theme == 'dark' else 'light'}.png"
+
+
+def logo() -> None:
+    """The logo at the left of the step menu.
+
+    No `icon_image`: without a sidebar Streamlit shows only that one, and the
+    letters would be lost.
+    """
+    theme = getattr(getattr(st.context, "theme", None), "type", None)
+    st.logo(logo_for(theme), size="large")
+
+
 def header(key: str, lead: str) -> Optional[dt.date]:
     """The step's number, title and lead, and the day picker.
 
@@ -77,6 +98,7 @@ def header(key: str, lead: str) -> Optional[dt.date]:
     index = [k for k, _, _ in STEPS].index(key)
     title = STEPS[index][1]
     st.markdown(style.page_css(), unsafe_allow_html=True)
+    logo()
     published = days()
     left, right = st.columns([4, 1])
     with left:
