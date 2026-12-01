@@ -63,14 +63,6 @@
   "kwargs": {},
   "sql": "SELECT icao_operator AS operator, count(*) AS flights\nFROM read_parquet('flight_list/flight_list_20260821.parquet')\nWHERE icao_operator IS NOT NULL\nGROUP BY icao_operator\nORDER BY flights DESC, operator\nLIMIT 20"
  },
- "airport_sources__66673287205e": {
-  "name": "airport_sources",
-  "args": [
-   "2026-08-21"
-  ],
-  "kwargs": {},
-  "sql": "SELECT 'departure' AS \"end\", adep_source AS source, count(*) AS flights\nFROM read_parquet('flight_list/flight_list_20260821.parquet')\nGROUP BY adep_source\nUNION ALL\nSELECT 'destination', ades_source, count(*)\nFROM read_parquet('flight_list/flight_list_20260821.parquet')\nGROUP BY ades_source\nORDER BY 1, 3 DESC"
- },
  "airborne_time_by_type__66673287205e": {
   "name": "airborne_time_by_type",
   "args": [

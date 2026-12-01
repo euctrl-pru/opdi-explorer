@@ -113,16 +113,6 @@ def render() -> None:
                                         "Vertical profile"]),
                  ops, "operators")
 
-    ui.question(
-        "How often is each end of a flight found, and how?",
-        "`adep_source` and `ades_source` say how the airport was decided: "
-        "from a take-off or landing on one of its runways (`runway_event`), "
-        "from where the track began or ended (`aerodrome`), or not at all "
-        "(`undetermined`, as for a flight passing overhead).")
-    sources = ui.ask("airport_sources", day)
-    ui.chart(charts.grouped_bars(sources.frame, "source", "end", "flights",
-                                 "flights"), sources, "sources")
-
     ui.question("How long are flights in the air, by aircraft type?")
     airborne = ui.ask("airborne_time_by_type", day)
     ui.chart(charts.quartile_boxes(airborne.frame, "typecode",

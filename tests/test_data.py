@@ -74,14 +74,11 @@ def test_routes_are_pairs_of_different_airports(explorer_release):
     assert r["adep_lat"].notna().all()
 
 
-def test_types_operators_and_sources(explorer_release):
+def test_types_and_operators(explorer_release):
     assert set(data.aircraft_types(DAY).frame["typecode"]) == {
         "A320", "A20N", "B77W", "P28A"}
     assert set(data.operators(DAY).frame["operator"]) == {
         "DLH", "AFR", "SAS", "BAW"}
-    s = data.airport_sources(DAY).frame
-    dep = s[s["end"] == "departure"].set_index("source")["flights"]
-    assert dep["runway_event"] == 5 and dep["undetermined"] == 1
 
 
 def test_airborne_time_is_take_off_to_landing(explorer_release):

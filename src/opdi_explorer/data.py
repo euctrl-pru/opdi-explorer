@@ -285,20 +285,6 @@ def operators(day, n: int = 20) -> Result:
         """, day, n=n)
 
 
-def airport_sources(day) -> Result:
-    """How each end of the flight was decided."""
-    return run("""
-        SELECT 'departure' AS "end", adep_source AS source, count(*) AS flights
-        FROM {flight_list}
-        GROUP BY adep_source
-        UNION ALL
-        SELECT 'destination', ades_source, count(*)
-        FROM {flight_list}
-        GROUP BY ades_source
-        ORDER BY 1, 3 DESC
-        """, day)
-
-
 def airborne_time_by_type(day, n: int = 12) -> Result:
     """Take-off to landing, per aircraft type, as quartiles."""
     return run("""

@@ -238,3 +238,12 @@ def test_the_flight_page_says_only_some_flights_are_offered(explorer_cache):
     text = all_text(run_step("flight"))
     assert "a selection" in text
     assert f"{build.MAX_SHOWCASE_FLIGHTS} flights" in text
+
+
+def test_the_flight_list_step_no_longer_asks_how_each_end_is_found(
+        explorer_cache):
+    from opdi_explorer import build
+
+    at = run_step("flight_list")
+    assert "each end of a flight" not in all_text(at)
+    assert "airport_sources" not in build.PER_DAY

@@ -37,7 +37,7 @@ SHOWCASE_PER_CATEGORY = 3
 PER_DAY = (
     "day_numbers", "example_flight", "sample_flight_list",
     "airports_by_departures", "busiest_routes", "flights_by_hour",
-    "aircraft_types", "operators", "airport_sources", "airborne_time_by_type",
+    "aircraft_types", "operators", "airborne_time_by_type",
     "type_counts", "go_arounds_by_airport", "lineup_to_roll",
     "taxi_out_by_airport", "surface_time_by_kind", "toc_altitude",
     "level_off_by_level", "holding_stats", "holdings_by_destination",
