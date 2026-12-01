@@ -5,3 +5,8 @@ toolbarMode = "minimal"
 
 [browser]
 gatherUsageStats = false
+
+[theme]
+# Light, whatever the viewer's system uses; the OPDI logo's navy is made
+# for it.
+base = "light"
