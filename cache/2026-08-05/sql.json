@@ -5,7 +5,7 @@
    "2026-08-05"
   ],
   "kwargs": {},
-  "sql": "SELECT (SELECT count(*) FROM read_parquet('flight_list/flight_list_20260805.parquet')) AS flights,\n       (SELECT count(*) FROM read_parquet('flight_events/flight_events_20260805.parquet')) AS events,\n       (SELECT count(DISTINCT a) FROM (\n            SELECT adep AS a FROM read_parquet('flight_list/flight_list_20260805.parquet')\n            UNION ALL SELECT ades FROM read_parquet('flight_list/flight_list_20260805.parquet'))\n         WHERE a IS NOT NULL AND a <> 'OOA') AS airports,\n       (SELECT count(DISTINCT icao24) FROM read_parquet('flight_list/flight_list_20260805.parquet')) AS aircraft,\n       (SELECT count(DISTINCT type) FROM read_parquet('flight_events/flight_events_20260805.parquet')) AS event_types"
+  "sql": "SELECT (SELECT count(*) FROM read_parquet('flight_list/flight_list_20260805.parquet')) AS flights,\n       (SELECT count(*) FROM read_parquet('flight_events/flight_events_20260805.parquet')) AS events,\n       (SELECT count(DISTINCT a) FROM (\n            SELECT adep AS a FROM read_parquet('flight_list/flight_list_20260805.parquet')\n            UNION ALL SELECT ades FROM read_parquet('flight_list/flight_list_20260805.parquet'))\n         WHERE a IS NOT NULL) AS airports,\n       (SELECT count(DISTINCT icao24) FROM read_parquet('flight_list/flight_list_20260805.parquet')) AS aircraft,\n       (SELECT count(DISTINCT type) FROM read_parquet('flight_events/flight_events_20260805.parquet')) AS event_types"
  },
  "example_flight__66673287205e": {
   "name": "example_flight",
@@ -29,7 +29,7 @@
    "2026-08-05"
   ],
   "kwargs": {},
-  "sql": "WITH movements AS (\n    SELECT adep AS airport, count(*) AS departures, 0 AS arrivals\n    FROM read_parquet('flight_list/flight_list_20260805.parquet')\n    WHERE movement_dep AND adep IS NOT NULL AND adep <> 'OOA'\n    GROUP BY adep\n    UNION ALL\n    SELECT ades, 0, count(*)\n    FROM read_parquet('flight_list/flight_list_20260805.parquet')\n    WHERE movement_arr AND ades IS NOT NULL AND ades <> 'OOA'\n    GROUP BY ades\n)\nSELECT m.airport, any_value(a.name) AS name,\n       any_value(a.latitude_deg) AS lat,\n       any_value(a.longitude_deg) AS lon,\n       sum(m.departures) AS departures, sum(m.arrivals) AS arrivals\nFROM movements m\nLEFT JOIN read_parquet('oa_airports/*.parquet') a ON a.ident = m.airport\nGROUP BY m.airport\nORDER BY sum(m.departures) + sum(m.arrivals) DESC, m.airport"
+  "sql": "WITH movements AS (\n    SELECT adep AS airport, count(*) AS departures, 0 AS arrivals\n    FROM read_parquet('flight_list/flight_list_20260805.parquet')\n    WHERE movement_dep AND adep IS NOT NULL\n    GROUP BY adep\n    UNION ALL\n    SELECT ades, 0, count(*)\n    FROM read_parquet('flight_list/flight_list_20260805.parquet')\n    WHERE movement_arr AND ades IS NOT NULL\n    GROUP BY ades\n)\nSELECT m.airport, any_value(a.name) AS name,\n       any_value(a.latitude_deg) AS lat,\n       any_value(a.longitude_deg) AS lon,\n       sum(m.departures) AS departures, sum(m.arrivals) AS arrivals\nFROM movements m\nLEFT JOIN read_parquet('oa_airports/*.parquet') a ON a.ident = m.airport\nGROUP BY m.airport\nORDER BY sum(m.departures) + sum(m.arrivals) DESC, m.airport"
  },
  "busiest_routes__66673287205e": {
   "name": "busiest_routes",
@@ -37,7 +37,7 @@
    "2026-08-05"
   ],
   "kwargs": {},
-  "sql": "WITH routes AS (\n    SELECT adep, ades, count(*) AS flights\n    FROM read_parquet('flight_list/flight_list_20260805.parquet')\n    WHERE adep IS NOT NULL AND ades IS NOT NULL AND adep <> ades\n      AND adep <> 'OOA' AND ades <> 'OOA'\n    GROUP BY adep, ades\n    ORDER BY flights DESC, adep, ades\n    LIMIT 30\n)\nSELECT r.adep, r.ades, r.flights,\n       a.latitude_deg AS adep_lat, a.longitude_deg AS adep_lon,\n       b.latitude_deg AS ades_lat, b.longitude_deg AS ades_lon\nFROM routes r\nLEFT JOIN read_parquet('oa_airports/*.parquet') a ON a.ident = r.adep\nLEFT JOIN read_parquet('oa_airports/*.parquet') b ON b.ident = r.ades\nORDER BY r.flights DESC, r.adep, r.ades"
+  "sql": "WITH routes AS (\n    SELECT adep, ades, count(*) AS flights\n    FROM read_parquet('flight_list/flight_list_20260805.parquet')\n    WHERE adep IS NOT NULL AND ades IS NOT NULL AND adep <> ades\n    GROUP BY adep, ades\n    ORDER BY flights DESC, adep, ades\n    LIMIT 30\n)\nSELECT r.adep, r.ades, r.flights,\n       a.latitude_deg AS adep_lat, a.longitude_deg AS adep_lon,\n       b.latitude_deg AS ades_lat, b.longitude_deg AS ades_lon\nFROM routes r\nLEFT JOIN read_parquet('oa_airports/*.parquet') a ON a.ident = r.adep\nLEFT JOIN read_parquet('oa_airports/*.parquet') b ON b.ident = r.ades\nORDER BY r.flights DESC, r.adep, r.ades"
  },
  "flights_by_hour__66673287205e": {
   "name": "flights_by_hour",
@@ -189,7 +189,7 @@
    "2026-08-05"
   ],
   "kwargs": {},
-  "sql": "WITH arrived AS (\n    SELECT flight_id, ades AS airport\n    FROM read_parquet('flight_list/flight_list_20260805.parquet')\n    WHERE movement_arr AND ades IS NOT NULL AND ades <> 'OOA'\n), lo AS (\n    -- level time of the flights that count as arrivals, so the\n    -- minutes and the arrivals they are divided by are the same\n    -- flights\n    SELECT a.airport, e.flight_id,\n           sum(TRY_CAST(CASE WHEN json_valid(info) THEN json_extract_string(info, '$.duration_s') END AS DOUBLE)) AS level_s\n    FROM read_parquet('flight_events/flight_events_20260805.parquet') e\n    JOIN arrived a USING (flight_id)\n    WHERE e.type = 'level-off-descent-end'\n    GROUP BY a.airport, e.flight_id\n), arrivals AS (\n    SELECT airport, count(*) AS arrivals\n    FROM arrived\n    GROUP BY airport\n)\nSELECT a.airport, a.arrivals,\n       count(lo.flight_id) AS with_level_off,\n       coalesce(sum(lo.level_s), 0) / 60.0 / a.arrivals\n           AS level_min_per_arrival\nFROM arrivals a\nLEFT JOIN lo USING (airport)\nGROUP BY a.airport, a.arrivals\nORDER BY a.arrivals DESC, a.airport\nLIMIT 25"
+  "sql": "WITH arrived AS (\n    SELECT flight_id, ades AS airport\n    FROM read_parquet('flight_list/flight_list_20260805.parquet')\n    WHERE movement_arr AND ades IS NOT NULL\n), lo AS (\n    -- level time of the flights that count as arrivals, so the\n    -- minutes and the arrivals they are divided by are the same\n    -- flights\n    SELECT a.airport, e.flight_id,\n           sum(TRY_CAST(CASE WHEN json_valid(info) THEN json_extract_string(info, '$.duration_s') END AS DOUBLE)) AS level_s\n    FROM read_parquet('flight_events/flight_events_20260805.parquet') e\n    JOIN arrived a USING (flight_id)\n    WHERE e.type = 'level-off-descent-end'\n    GROUP BY a.airport, e.flight_id\n), arrivals AS (\n    SELECT airport, count(*) AS arrivals\n    FROM arrived\n    GROUP BY airport\n)\nSELECT a.airport, a.arrivals,\n       count(lo.flight_id) AS with_level_off,\n       coalesce(sum(lo.level_s), 0) / 60.0 / a.arrivals\n           AS level_min_per_arrival\nFROM arrivals a\nLEFT JOIN lo USING (airport)\nGROUP BY a.airport, a.arrivals\nORDER BY a.arrivals DESC, a.airport\nLIMIT 25"
  },
  "runway_airports__66673287205e": {
   "name": "runway_airports",
