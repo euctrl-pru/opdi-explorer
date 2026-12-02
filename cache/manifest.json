@@ -36,7 +36,8 @@
  ],
  "from_day": "2026-08-01",
  "to_day": "2026-08-31",
- "answers": 11520,
- "tracks": 774,
- "has_airports": true
+ "answers": 11375,
+ "tracks": 802,
+ "has_airports": true,
+ "refreshed_at": "2026-12-02T16:08:36+00:00"
 }

@@ -13,7 +13,7 @@
    "2026-08-12"
   ],
   "kwargs": {},
-  "sql": "SELECT *\nFROM read_parquet('flight_list/flight_list_20260812.parquet')\nWHERE adep IS NOT NULL AND ades IS NOT NULL AND adep <> ades\n  AND atot IS NOT NULL AND aldt IS NOT NULL\n  AND icao_operator IS NOT NULL AND typecode IS NOT NULL\nORDER BY flight_id\nLIMIT 1"
+  "sql": "WITH c AS (\n    SELECT flight_id,\n           count(DISTINCT type) AS kinds, count(*) AS events,\n           count(*) FILTER (WHERE type = 'AOBT') = 1 AND count(*) FILTER (WHERE type = 'ATOT') = 1 AND count(*) FILTER (WHERE type = 'ALDT') = 1 AND count(*) FILTER (WHERE type = 'AIBT') = 1 AS once_each,\n           count(*) FILTER (WHERE type = 'top-of-climb') = 1 AND count(*) FILTER (WHERE type = 'top-of-descent') = 1\n               AS one_top_each,\n           min(event_time) FILTER (WHERE type = 'entry-taxiway') AS taxi_first,\n           max(event_time) FILTER (WHERE type = 'entry-taxiway') AS taxi_last,\n           min(event_time) FILTER (WHERE type = 'AOBT') AS aobt, min(event_time) FILTER (WHERE type = 'ATOT') AS atot,\n           min(event_time) FILTER (WHERE type = 'ALDT') AS aldt, min(event_time) FILTER (WHERE type = 'AIBT') AS aibt,\n           max(event_time) FILTER (WHERE type = 'line-up') AS line_up,\n           max(event_time) FILTER (WHERE type = 'take-off-roll') AS roll,\n           min(event_time) FILTER (WHERE type = 'top-of-climb') AS toc, min(event_time) FILTER (WHERE type = 'top-of-descent') AS tod,\n           min(event_time) FILTER (WHERE type = 'runway-vacated') AS vacated,\n           min(event_time) FILTER (WHERE type IN ('entry-deicing_pad', 'exit-deicing_pad')) AS deiced_from,\n           max(event_time) FILTER (WHERE type IN ('entry-deicing_pad', 'exit-deicing_pad')) AS deiced_to,\n           min(TRY_CAST(CASE WHEN json_valid(info) THEN json_extract_string(info, '$.opdi_time_in_use_s') END AS DOUBLE))\n               FILTER (WHERE type IN ('entry-deicing_pad', 'exit-deicing_pad'))\n               AS deiced_s,\n           min(event_time) FILTER (WHERE type IN ('xing-runway-threshold', 'go-around')) AS approach_from,\n           max(event_time) FILTER (WHERE type IN ('xing-runway-threshold', 'go-around')) AS approach_to,\n           min(event_time) AS first_event,\n           max(event_time) AS last_event\n    FROM read_parquet('flight_events/flight_events_20260812.parquet')\n    GROUP BY flight_id\n)\nSELECT f.*, c.kinds, c.events\nFROM read_parquet('flight_list/flight_list_20260812.parquet') f\nJOIN c USING (flight_id)\nWHERE f.adep IS NOT NULL AND f.ades IS NOT NULL AND f.adep <> f.ades AND f.icao_operator IS NOT NULL AND f.atot IS NOT NULL AND f.aldt IS NOT NULL AND f.typecode IS NOT NULL\n  AND f.aobt IS NOT NULL AND f.atot IS NOT NULL AND f.aldt IS NOT NULL AND f.aibt IS NOT NULL AND f.aobt < f.atot AND f.atot < f.aldt AND f.aldt < f.aibt AND date_diff('minute', f.aobt, f.atot) <= 90 AND date_diff('minute', f.aldt, f.aibt) <= 60\n  AND f.first_seen < f.aobt AND f.aibt < f.last_seen\n  AND c.once_each AND c.one_top_each\n  AND abs(date_diff('second', c.aobt, f.aobt)) <= 60 AND abs(date_diff('second', c.atot, f.atot)) <= 60\n  AND abs(date_diff('second', c.aldt, f.aldt)) <= 60 AND abs(date_diff('second', c.aibt, f.aibt)) <= 60\n  AND c.first_event >= f.first_seen AND c.last_event <= f.last_seen\n  AND c.taxi_first < c.atot AND c.taxi_last > c.aldt\n  AND c.line_up IS NOT NULL AND c.roll IS NOT NULL\n  AND c.vacated IS NOT NULL\n  AND coalesce(c.line_up < c.atot AND c.line_up > c.aobt, TRUE)\n  AND coalesce(c.roll < c.atot AND c.roll > c.aobt, TRUE)\n  AND coalesce(c.toc > c.atot AND c.toc < c.aldt, TRUE)\n  AND coalesce(c.tod > c.atot AND c.tod < c.aldt, TRUE)\n  AND coalesce(c.toc < c.tod, TRUE)\n  AND coalesce(c.vacated > c.aldt AND c.vacated < c.aibt, TRUE)\n  AND coalesce(c.deiced_from > c.aobt AND c.deiced_to < c.atot\n               AND c.deiced_s >= 120, TRUE)\n  AND coalesce(c.approach_from > c.atot\n               AND c.approach_to < c.aldt, TRUE)\n  AND date_diff('minute', f.first_seen, f.last_seen)\n      < 20 * 60\nORDER BY c.kinds DESC, c.events, f.flight_id\nLIMIT 1"
  },
  "sample_flight_list__66673287205e": {
   "name": "sample_flight_list",
@@ -133,7 +133,7 @@
    "2026-08-12"
   ],
   "kwargs": {},
-  "sql": "SELECT flight_id, ades AS airport,\n       holding_duration_s AS duration_s,\n       holding_circuits AS circuits,\n       holding_distance_nm AS distance_nm,\n       CASE WHEN json_valid(info) THEN json_extract_string(info, '$.pattern') END AS pattern, CASE WHEN json_valid(info) THEN json_extract_string(info, '$.context') END AS context,\n       latitude AS lat, longitude AS lon\nFROM read_parquet('flight_events/flight_events_20260812.parquet')\nWHERE type = 'holding-end'\nORDER BY duration_s DESC, flight_id"
+  "sql": "SELECT flight_id, ades AS airport,\n       holding_duration_s AS duration_s, type, event_time, altitude_ft, distance_flown_nm, time_passed_s, info, trim(flt_id) AS flt_id, adep, ades,\n       holding_circuits AS circuits,\n       holding_distance_nm AS distance_nm,\n       CASE WHEN json_valid(info) THEN json_extract_string(info, '$.pattern') END AS pattern, CASE WHEN json_valid(info) THEN json_extract_string(info, '$.context') END AS context,\n       latitude AS lat, longitude AS lon\nFROM read_parquet('flight_events/flight_events_20260812.parquet')\nWHERE type = 'holding-end'\nORDER BY duration_s DESC, flight_id"
  },
  "holdings_by_destination__66673287205e": {
   "name": "holdings_by_destination",
@@ -149,7 +149,7 @@
    "2026-08-12"
   ],
   "kwargs": {},
-  "sql": "SELECT flight_id, coalesce(CASE WHEN json_valid(info) THEN json_extract_string(info, '$.apt_icao') END, ades) AS airport,\n       CASE WHEN json_valid(info) THEN json_extract_string(info, '$.merge_point') END AS merge_point,\n       pms_leg_distance_nm AS leg_nm,\n       pms_direct_to_distance_nm AS direct_nm,\n       pms_leg_time_s AS leg_s\nFROM read_parquet('flight_events/flight_events_20260812.parquet')\nWHERE type = 'pms-leg-exit'\nORDER BY airport, flight_id"
+  "sql": "SELECT flight_id, coalesce(CASE WHEN json_valid(info) THEN json_extract_string(info, '$.apt_icao') END, ades) AS airport,\n       CASE WHEN json_valid(info) THEN json_extract_string(info, '$.merge_point') END AS merge_point,\n       pms_leg_distance_nm AS leg_nm,\n       pms_direct_to_distance_nm AS direct_nm,\n       pms_leg_time_s AS leg_s, type, event_time, altitude_ft, distance_flown_nm, time_passed_s, info, trim(flt_id) AS flt_id, adep, ades\nFROM read_parquet('flight_events/flight_events_20260812.parquet')\nWHERE type = 'pms-leg-exit'\nORDER BY airport, flight_id"
  },
  "fir_boundaries__66673287205e": {
   "name": "fir_boundaries",
@@ -165,7 +165,7 @@
    "2026-08-12"
   ],
   "kwargs": {},
-  "sql": "SELECT lat, lon, which\nFROM (\n    SELECT latitude AS lat, longitude AS lon,\n           CASE type WHEN 'first_seen' THEN 'first seen'\n                     ELSE 'last seen' END AS which\n    FROM read_parquet('flight_events/flight_events_20260812.parquet')\n    WHERE type IN ('first_seen', 'last_seen')\n      AND latitude IS NOT NULL AND longitude IS NOT NULL\n)\nUSING SAMPLE reservoir(20000 ROWS) REPEATABLE (42)"
+  "sql": "SELECT *\nFROM (\n    SELECT latitude AS lat, longitude AS lon,\n           CASE type WHEN 'first_seen' THEN 'first seen'\n                     ELSE 'last seen' END AS which, type, event_time, altitude_ft, distance_flown_nm, time_passed_s, info, trim(flt_id) AS flt_id, adep, ades\n    FROM read_parquet('flight_events/flight_events_20260812.parquet')\n    WHERE type IN ('first_seen', 'last_seen')\n      AND latitude IS NOT NULL AND longitude IS NOT NULL\n)\nUSING SAMPLE reservoir(10000 ROWS) REPEATABLE (42)"
  },
  "holdings_by_destination_hour__66673287205e": {
   "name": "holdings_by_destination_hour",
@@ -235,7 +235,7 @@
    "entry-taxiway"
   ],
   "kwargs": {},
-  "sql": "SELECT lat, lon\nFROM (\n    SELECT latitude AS lat, longitude AS lon\n    FROM read_parquet('flight_events/flight_events_20260812.parquet')\n    WHERE type = 'entry-taxiway'\n      AND latitude IS NOT NULL AND longitude IS NOT NULL\n)\nUSING SAMPLE reservoir(20000 ROWS) REPEATABLE (42)"
+  "sql": "SELECT *\nFROM (\n    SELECT latitude AS lat, longitude AS lon, type, event_time, altitude_ft, distance_flown_nm, time_passed_s, info, trim(flt_id) AS flt_id, adep, ades\n    FROM read_parquet('flight_events/flight_events_20260812.parquet')\n    WHERE type = 'entry-taxiway'\n      AND latitude IS NOT NULL AND longitude IS NOT NULL\n)\nUSING SAMPLE reservoir(5000 ROWS) REPEATABLE (42)"
  },
  "by_hour__200bc821398d": {
   "name": "by_hour",
@@ -281,7 +281,7 @@
    "exit-taxiway"
   ],
   "kwargs": {},
-  "sql": "SELECT lat, lon\nFROM (\n    SELECT latitude AS lat, longitude AS lon\n    FROM read_parquet('flight_events/flight_events_20260812.parquet')\n    WHERE type = 'exit-taxiway'\n      AND latitude IS NOT NULL AND longitude IS NOT NULL\n)\nUSING SAMPLE reservoir(20000 ROWS) REPEATABLE (42)"
+  "sql": "SELECT *\nFROM (\n    SELECT latitude AS lat, longitude AS lon, type, event_time, altitude_ft, distance_flown_nm, time_passed_s, info, trim(flt_id) AS flt_id, adep, ades\n    FROM read_parquet('flight_events/flight_events_20260812.parquet')\n    WHERE type = 'exit-taxiway'\n      AND latitude IS NOT NULL AND longitude IS NOT NULL\n)\nUSING SAMPLE reservoir(5000 ROWS) REPEATABLE (42)"
  },
  "by_hour__e2115579b20b": {
   "name": "by_hour",
@@ -327,7 +327,7 @@
    "level-end"
   ],
   "kwargs": {},
-  "sql": "SELECT lat, lon\nFROM (\n    SELECT latitude AS lat, longitude AS lon\n    FROM read_parquet('flight_events/flight_events_20260812.parquet')\n    WHERE type = 'level-end'\n      AND latitude IS NOT NULL AND longitude IS NOT NULL\n)\nUSING SAMPLE reservoir(20000 ROWS) REPEATABLE (42)"
+  "sql": "SELECT *\nFROM (\n    SELECT latitude AS lat, longitude AS lon, type, event_time, altitude_ft, distance_flown_nm, time_passed_s, info, trim(flt_id) AS flt_id, adep, ades\n    FROM read_parquet('flight_events/flight_events_20260812.parquet')\n    WHERE type = 'level-end'\n      AND latitude IS NOT NULL AND longitude IS NOT NULL\n)\nUSING SAMPLE reservoir(5000 ROWS) REPEATABLE (42)"
  },
  "by_hour__edf3a1117b97": {
   "name": "by_hour",
@@ -373,7 +373,7 @@
    "level-start"
   ],
   "kwargs": {},
-  "sql": "SELECT lat, lon\nFROM (\n    SELECT latitude AS lat, longitude AS lon\n    FROM read_parquet('flight_events/flight_events_20260812.parquet')\n    WHERE type = 'level-start'\n      AND latitude IS NOT NULL AND longitude IS NOT NULL\n)\nUSING SAMPLE reservoir(20000 ROWS) REPEATABLE (42)"
+  "sql": "SELECT *\nFROM (\n    SELECT latitude AS lat, longitude AS lon, type, event_time, altitude_ft, distance_flown_nm, time_passed_s, info, trim(flt_id) AS flt_id, adep, ades\n    FROM read_parquet('flight_events/flight_events_20260812.parquet')\n    WHERE type = 'level-start'\n      AND latitude IS NOT NULL AND longitude IS NOT NULL\n)\nUSING SAMPLE reservoir(5000 ROWS) REPEATABLE (42)"
  },
  "by_hour__7dae626aa3c1": {
   "name": "by_hour",
@@ -419,7 +419,7 @@
    "xing-fir"
   ],
   "kwargs": {},
-  "sql": "SELECT lat, lon\nFROM (\n    SELECT latitude AS lat, longitude AS lon\n    FROM read_parquet('flight_events/flight_events_20260812.parquet')\n    WHERE type = 'xing-fir'\n      AND latitude IS NOT NULL AND longitude IS NOT NULL\n)\nUSING SAMPLE reservoir(20000 ROWS) REPEATABLE (42)"
+  "sql": "SELECT *\nFROM (\n    SELECT latitude AS lat, longitude AS lon, type, event_time, altitude_ft, distance_flown_nm, time_passed_s, info, trim(flt_id) AS flt_id, adep, ades\n    FROM read_parquet('flight_events/flight_events_20260812.parquet')\n    WHERE type = 'xing-fir'\n      AND latitude IS NOT NULL AND longitude IS NOT NULL\n)\nUSING SAMPLE reservoir(5000 ROWS) REPEATABLE (42)"
  },
  "by_hour__66d9768c15d6": {
   "name": "by_hour",
@@ -465,7 +465,7 @@
    "level-off-descent-end"
   ],
   "kwargs": {},
-  "sql": "SELECT lat, lon\nFROM (\n    SELECT latitude AS lat, longitude AS lon\n    FROM read_parquet('flight_events/flight_events_20260812.parquet')\n    WHERE type = 'level-off-descent-end'\n      AND latitude IS NOT NULL AND longitude IS NOT NULL\n)\nUSING SAMPLE reservoir(20000 ROWS) REPEATABLE (42)"
+  "sql": "SELECT *\nFROM (\n    SELECT latitude AS lat, longitude AS lon, type, event_time, altitude_ft, distance_flown_nm, time_passed_s, info, trim(flt_id) AS flt_id, adep, ades\n    FROM read_parquet('flight_events/flight_events_20260812.parquet')\n    WHERE type = 'level-off-descent-end'\n      AND latitude IS NOT NULL AND longitude IS NOT NULL\n)\nUSING SAMPLE reservoir(5000 ROWS) REPEATABLE (42)"
  },
  "by_hour__c9d00c679970": {
   "name": "by_hour",
@@ -511,7 +511,7 @@
    "level-off-descent-start"
   ],
   "kwargs": {},
-  "sql": "SELECT lat, lon\nFROM (\n    SELECT latitude AS lat, longitude AS lon\n    FROM read_parquet('flight_events/flight_events_20260812.parquet')\n    WHERE type = 'level-off-descent-start'\n      AND latitude IS NOT NULL AND longitude IS NOT NULL\n)\nUSING SAMPLE reservoir(20000 ROWS) REPEATABLE (42)"
+  "sql": "SELECT *\nFROM (\n    SELECT latitude AS lat, longitude AS lon, type, event_time, altitude_ft, distance_flown_nm, time_passed_s, info, trim(flt_id) AS flt_id, adep, ades\n    FROM read_parquet('flight_events/flight_events_20260812.parquet')\n    WHERE type = 'level-off-descent-start'\n      AND latitude IS NOT NULL AND longitude IS NOT NULL\n)\nUSING SAMPLE reservoir(5000 ROWS) REPEATABLE (42)"
  },
  "by_hour__b614c4fea394": {
   "name": "by_hour",
@@ -557,7 +557,7 @@
    "xing-40nm"
   ],
   "kwargs": {},
-  "sql": "SELECT lat, lon\nFROM (\n    SELECT latitude AS lat, longitude AS lon\n    FROM read_parquet('flight_events/flight_events_20260812.parquet')\n    WHERE type = 'xing-40nm'\n      AND latitude IS NOT NULL AND longitude IS NOT NULL\n)\nUSING SAMPLE reservoir(20000 ROWS) REPEATABLE (42)"
+  "sql": "SELECT *\nFROM (\n    SELECT latitude AS lat, longitude AS lon, type, event_time, altitude_ft, distance_flown_nm, time_passed_s, info, trim(flt_id) AS flt_id, adep, ades\n    FROM read_parquet('flight_events/flight_events_20260812.parquet')\n    WHERE type = 'xing-40nm'\n      AND latitude IS NOT NULL AND longitude IS NOT NULL\n)\nUSING SAMPLE reservoir(5000 ROWS) REPEATABLE (42)"
  },
  "by_hour__1f368a64d50b": {
   "name": "by_hour",
@@ -603,7 +603,7 @@
    "first_seen"
   ],
   "kwargs": {},
-  "sql": "SELECT lat, lon\nFROM (\n    SELECT latitude AS lat, longitude AS lon\n    FROM read_parquet('flight_events/flight_events_20260812.parquet')\n    WHERE type = 'first_seen'\n      AND latitude IS NOT NULL AND longitude IS NOT NULL\n)\nUSING SAMPLE reservoir(20000 ROWS) REPEATABLE (42)"
+  "sql": "SELECT *\nFROM (\n    SELECT latitude AS lat, longitude AS lon, type, event_time, altitude_ft, distance_flown_nm, time_passed_s, info, trim(flt_id) AS flt_id, adep, ades\n    FROM read_parquet('flight_events/flight_events_20260812.parquet')\n    WHERE type = 'first_seen'\n      AND latitude IS NOT NULL AND longitude IS NOT NULL\n)\nUSING SAMPLE reservoir(5000 ROWS) REPEATABLE (42)"
  },
  "by_hour__8b2d722340c6": {
   "name": "by_hour",
@@ -649,7 +649,7 @@
    "last_seen"
   ],
   "kwargs": {},
-  "sql": "SELECT lat, lon\nFROM (\n    SELECT latitude AS lat, longitude AS lon\n    FROM read_parquet('flight_events/flight_events_20260812.parquet')\n    WHERE type = 'last_seen'\n      AND latitude IS NOT NULL AND longitude IS NOT NULL\n)\nUSING SAMPLE reservoir(20000 ROWS) REPEATABLE (42)"
+  "sql": "SELECT *\nFROM (\n    SELECT latitude AS lat, longitude AS lon, type, event_time, altitude_ft, distance_flown_nm, time_passed_s, info, trim(flt_id) AS flt_id, adep, ades\n    FROM read_parquet('flight_events/flight_events_20260812.parquet')\n    WHERE type = 'last_seen'\n      AND latitude IS NOT NULL AND longitude IS NOT NULL\n)\nUSING SAMPLE reservoir(5000 ROWS) REPEATABLE (42)"
  },
  "by_hour__26028b482770": {
   "name": "by_hour",
@@ -695,7 +695,7 @@
    "xing-50nm"
   ],
   "kwargs": {},
-  "sql": "SELECT lat, lon\nFROM (\n    SELECT latitude AS lat, longitude AS lon\n    FROM read_parquet('flight_events/flight_events_20260812.parquet')\n    WHERE type = 'xing-50nm'\n      AND latitude IS NOT NULL AND longitude IS NOT NULL\n)\nUSING SAMPLE reservoir(20000 ROWS) REPEATABLE (42)"
+  "sql": "SELECT *\nFROM (\n    SELECT latitude AS lat, longitude AS lon, type, event_time, altitude_ft, distance_flown_nm, time_passed_s, info, trim(flt_id) AS flt_id, adep, ades\n    FROM read_parquet('flight_events/flight_events_20260812.parquet')\n    WHERE type = 'xing-50nm'\n      AND latitude IS NOT NULL AND longitude IS NOT NULL\n)\nUSING SAMPLE reservoir(5000 ROWS) REPEATABLE (42)"
  },
  "by_hour__bba495937a84": {
   "name": "by_hour",
@@ -741,7 +741,7 @@
    "xing-fl50"
   ],
   "kwargs": {},
-  "sql": "SELECT lat, lon\nFROM (\n    SELECT latitude AS lat, longitude AS lon\n    FROM read_parquet('flight_events/flight_events_20260812.parquet')\n    WHERE type = 'xing-fl50'\n      AND latitude IS NOT NULL AND longitude IS NOT NULL\n)\nUSING SAMPLE reservoir(20000 ROWS) REPEATABLE (42)"
+  "sql": "SELECT *\nFROM (\n    SELECT latitude AS lat, longitude AS lon, type, event_time, altitude_ft, distance_flown_nm, time_passed_s, info, trim(flt_id) AS flt_id, adep, ades\n    FROM read_parquet('flight_events/flight_events_20260812.parquet')\n    WHERE type = 'xing-fl50'\n      AND latitude IS NOT NULL AND longitude IS NOT NULL\n)\nUSING SAMPLE reservoir(5000 ROWS) REPEATABLE (42)"
  },
  "by_hour__a1a996074c8d": {
   "name": "by_hour",
@@ -787,7 +787,7 @@
    "xing-60nm"
   ],
   "kwargs": {},
-  "sql": "SELECT lat, lon\nFROM (\n    SELECT latitude AS lat, longitude AS lon\n    FROM read_parquet('flight_events/flight_events_20260812.parquet')\n    WHERE type = 'xing-60nm'\n      AND latitude IS NOT NULL AND longitude IS NOT NULL\n)\nUSING SAMPLE reservoir(20000 ROWS) REPEATABLE (42)"
+  "sql": "SELECT *\nFROM (\n    SELECT latitude AS lat, longitude AS lon, type, event_time, altitude_ft, distance_flown_nm, time_passed_s, info, trim(flt_id) AS flt_id, adep, ades\n    FROM read_parquet('flight_events/flight_events_20260812.parquet')\n    WHERE type = 'xing-60nm'\n      AND latitude IS NOT NULL AND longitude IS NOT NULL\n)\nUSING SAMPLE reservoir(5000 ROWS) REPEATABLE (42)"
  },
  "by_hour__b302ada3f944": {
   "name": "by_hour",
@@ -833,7 +833,7 @@
    "xing-fl70"
   ],
   "kwargs": {},
-  "sql": "SELECT lat, lon\nFROM (\n    SELECT latitude AS lat, longitude AS lon\n    FROM read_parquet('flight_events/flight_events_20260812.parquet')\n    WHERE type = 'xing-fl70'\n      AND latitude IS NOT NULL AND longitude IS NOT NULL\n)\nUSING SAMPLE reservoir(20000 ROWS) REPEATABLE (42)"
+  "sql": "SELECT *\nFROM (\n    SELECT latitude AS lat, longitude AS lon, type, event_time, altitude_ft, distance_flown_nm, time_passed_s, info, trim(flt_id) AS flt_id, adep, ades\n    FROM read_parquet('flight_events/flight_events_20260812.parquet')\n    WHERE type = 'xing-fl70'\n      AND latitude IS NOT NULL AND longitude IS NOT NULL\n)\nUSING SAMPLE reservoir(5000 ROWS) REPEATABLE (42)"
  },
  "by_hour__2fa1327f126e": {
   "name": "by_hour",
@@ -879,7 +879,7 @@
    "top-of-climb"
   ],
   "kwargs": {},
-  "sql": "SELECT lat, lon\nFROM (\n    SELECT latitude AS lat, longitude AS lon\n    FROM read_parquet('flight_events/flight_events_20260812.parquet')\n    WHERE type = 'top-of-climb'\n      AND latitude IS NOT NULL AND longitude IS NOT NULL\n)\nUSING SAMPLE reservoir(20000 ROWS) REPEATABLE (42)"
+  "sql": "SELECT *\nFROM (\n    SELECT latitude AS lat, longitude AS lon, type, event_time, altitude_ft, distance_flown_nm, time_passed_s, info, trim(flt_id) AS flt_id, adep, ades\n    FROM read_parquet('flight_events/flight_events_20260812.parquet')\n    WHERE type = 'top-of-climb'\n      AND latitude IS NOT NULL AND longitude IS NOT NULL\n)\nUSING SAMPLE reservoir(5000 ROWS) REPEATABLE (42)"
  },
  "by_hour__c87f1d38f3c6": {
   "name": "by_hour",
@@ -925,7 +925,7 @@
    "top-of-descent"
   ],
   "kwargs": {},
-  "sql": "SELECT lat, lon\nFROM (\n    SELECT latitude AS lat, longitude AS lon\n    FROM read_parquet('flight_events/flight_events_20260812.parquet')\n    WHERE type = 'top-of-descent'\n      AND latitude IS NOT NULL AND longitude IS NOT NULL\n)\nUSING SAMPLE reservoir(20000 ROWS) REPEATABLE (42)"
+  "sql": "SELECT *\nFROM (\n    SELECT latitude AS lat, longitude AS lon, type, event_time, altitude_ft, distance_flown_nm, time_passed_s, info, trim(flt_id) AS flt_id, adep, ades\n    FROM read_parquet('flight_events/flight_events_20260812.parquet')\n    WHERE type = 'top-of-descent'\n      AND latitude IS NOT NULL AND longitude IS NOT NULL\n)\nUSING SAMPLE reservoir(5000 ROWS) REPEATABLE (42)"
  },
  "by_hour__40141a18d667": {
   "name": "by_hour",
@@ -971,7 +971,7 @@
    "xing-fl100"
   ],
   "kwargs": {},
-  "sql": "SELECT lat, lon\nFROM (\n    SELECT latitude AS lat, longitude AS lon\n    FROM read_parquet('flight_events/flight_events_20260812.parquet')\n    WHERE type = 'xing-fl100'\n      AND latitude IS NOT NULL AND longitude IS NOT NULL\n)\nUSING SAMPLE reservoir(20000 ROWS) REPEATABLE (42)"
+  "sql": "SELECT *\nFROM (\n    SELECT latitude AS lat, longitude AS lon, type, event_time, altitude_ft, distance_flown_nm, time_passed_s, info, trim(flt_id) AS flt_id, adep, ades\n    FROM read_parquet('flight_events/flight_events_20260812.parquet')\n    WHERE type = 'xing-fl100'\n      AND latitude IS NOT NULL AND longitude IS NOT NULL\n)\nUSING SAMPLE reservoir(5000 ROWS) REPEATABLE (42)"
  },
  "by_hour__75026ed4d656": {
   "name": "by_hour",
@@ -1017,7 +1017,7 @@
    "xing-100nm"
   ],
   "kwargs": {},
-  "sql": "SELECT lat, lon\nFROM (\n    SELECT latitude AS lat, longitude AS lon\n    FROM read_parquet('flight_events/flight_events_20260812.parquet')\n    WHERE type = 'xing-100nm'\n      AND latitude IS NOT NULL AND longitude IS NOT NULL\n)\nUSING SAMPLE reservoir(20000 ROWS) REPEATABLE (42)"
+  "sql": "SELECT *\nFROM (\n    SELECT latitude AS lat, longitude AS lon, type, event_time, altitude_ft, distance_flown_nm, time_passed_s, info, trim(flt_id) AS flt_id, adep, ades\n    FROM read_parquet('flight_events/flight_events_20260812.parquet')\n    WHERE type = 'xing-100nm'\n      AND latitude IS NOT NULL AND longitude IS NOT NULL\n)\nUSING SAMPLE reservoir(5000 ROWS) REPEATABLE (42)"
  },
  "by_hour__fd4a884292ca": {
   "name": "by_hour",
@@ -1063,7 +1063,7 @@
    "xing-110nm"
   ],
   "kwargs": {},
-  "sql": "SELECT lat, lon\nFROM (\n    SELECT latitude AS lat, longitude AS lon\n    FROM read_parquet('flight_events/flight_events_20260812.parquet')\n    WHERE type = 'xing-110nm'\n      AND latitude IS NOT NULL AND longitude IS NOT NULL\n)\nUSING SAMPLE reservoir(20000 ROWS) REPEATABLE (42)"
+  "sql": "SELECT *\nFROM (\n    SELECT latitude AS lat, longitude AS lon, type, event_time, altitude_ft, distance_flown_nm, time_passed_s, info, trim(flt_id) AS flt_id, adep, ades\n    FROM read_parquet('flight_events/flight_events_20260812.parquet')\n    WHERE type = 'xing-110nm'\n      AND latitude IS NOT NULL AND longitude IS NOT NULL\n)\nUSING SAMPLE reservoir(5000 ROWS) REPEATABLE (42)"
  },
  "by_hour__9622f2b65e51": {
   "name": "by_hour",
@@ -1109,7 +1109,7 @@
    "xing-120nm"
   ],
   "kwargs": {},
-  "sql": "SELECT lat, lon\nFROM (\n    SELECT latitude AS lat, longitude AS lon\n    FROM read_parquet('flight_events/flight_events_20260812.parquet')\n    WHERE type = 'xing-120nm'\n      AND latitude IS NOT NULL AND longitude IS NOT NULL\n)\nUSING SAMPLE reservoir(20000 ROWS) REPEATABLE (42)"
+  "sql": "SELECT *\nFROM (\n    SELECT latitude AS lat, longitude AS lon, type, event_time, altitude_ft, distance_flown_nm, time_passed_s, info, trim(flt_id) AS flt_id, adep, ades\n    FROM read_parquet('flight_events/flight_events_20260812.parquet')\n    WHERE type = 'xing-120nm'\n      AND latitude IS NOT NULL AND longitude IS NOT NULL\n)\nUSING SAMPLE reservoir(5000 ROWS) REPEATABLE (42)"
  },
  "by_hour__b5a405e2f67b": {
   "name": "by_hour",
@@ -1155,7 +1155,7 @@
    "entry-parking_position"
   ],
   "kwargs": {},
-  "sql": "SELECT lat, lon\nFROM (\n    SELECT latitude AS lat, longitude AS lon\n    FROM read_parquet('flight_events/flight_events_20260812.parquet')\n    WHERE type = 'entry-parking_position'\n      AND latitude IS NOT NULL AND longitude IS NOT NULL\n)\nUSING SAMPLE reservoir(20000 ROWS) REPEATABLE (42)"
+  "sql": "SELECT *\nFROM (\n    SELECT latitude AS lat, longitude AS lon, type, event_time, altitude_ft, distance_flown_nm, time_passed_s, info, trim(flt_id) AS flt_id, adep, ades\n    FROM read_parquet('flight_events/flight_events_20260812.parquet')\n    WHERE type = 'entry-parking_position'\n      AND latitude IS NOT NULL AND longitude IS NOT NULL\n)\nUSING SAMPLE reservoir(5000 ROWS) REPEATABLE (42)"
  },
  "by_hour__265bbca7a110": {
   "name": "by_hour",
@@ -1201,7 +1201,7 @@
    "exit-parking_position"
   ],
   "kwargs": {},
-  "sql": "SELECT lat, lon\nFROM (\n    SELECT latitude AS lat, longitude AS lon\n    FROM read_parquet('flight_events/flight_events_20260812.parquet')\n    WHERE type = 'exit-parking_position'\n      AND latitude IS NOT NULL AND longitude IS NOT NULL\n)\nUSING SAMPLE reservoir(20000 ROWS) REPEATABLE (42)"
+  "sql": "SELECT *\nFROM (\n    SELECT latitude AS lat, longitude AS lon, type, event_time, altitude_ft, distance_flown_nm, time_passed_s, info, trim(flt_id) AS flt_id, adep, ades\n    FROM read_parquet('flight_events/flight_events_20260812.parquet')\n    WHERE type = 'exit-parking_position'\n      AND latitude IS NOT NULL AND longitude IS NOT NULL\n)\nUSING SAMPLE reservoir(5000 ROWS) REPEATABLE (42)"
  },
  "by_hour__e428288edfd3": {
   "name": "by_hour",
@@ -1247,7 +1247,7 @@
    "xing-fl245"
   ],
   "kwargs": {},
-  "sql": "SELECT lat, lon\nFROM (\n    SELECT latitude AS lat, longitude AS lon\n    FROM read_parquet('flight_events/flight_events_20260812.parquet')\n    WHERE type = 'xing-fl245'\n      AND latitude IS NOT NULL AND longitude IS NOT NULL\n)\nUSING SAMPLE reservoir(20000 ROWS) REPEATABLE (42)"
+  "sql": "SELECT *\nFROM (\n    SELECT latitude AS lat, longitude AS lon, type, event_time, altitude_ft, distance_flown_nm, time_passed_s, info, trim(flt_id) AS flt_id, adep, ades\n    FROM read_parquet('flight_events/flight_events_20260812.parquet')\n    WHERE type = 'xing-fl245'\n      AND latitude IS NOT NULL AND longitude IS NOT NULL\n)\nUSING SAMPLE reservoir(5000 ROWS) REPEATABLE (42)"
  },
  "by_hour__026319445bfa": {
   "name": "by_hour",
@@ -1293,7 +1293,7 @@
    "level-off-climb-end"
   ],
   "kwargs": {},
-  "sql": "SELECT lat, lon\nFROM (\n    SELECT latitude AS lat, longitude AS lon\n    FROM read_parquet('flight_events/flight_events_20260812.parquet')\n    WHERE type = 'level-off-climb-end'\n      AND latitude IS NOT NULL AND longitude IS NOT NULL\n)\nUSING SAMPLE reservoir(20000 ROWS) REPEATABLE (42)"
+  "sql": "SELECT *\nFROM (\n    SELECT latitude AS lat, longitude AS lon, type, event_time, altitude_ft, distance_flown_nm, time_passed_s, info, trim(flt_id) AS flt_id, adep, ades\n    FROM read_parquet('flight_events/flight_events_20260812.parquet')\n    WHERE type = 'level-off-climb-end'\n      AND latitude IS NOT NULL AND longitude IS NOT NULL\n)\nUSING SAMPLE reservoir(5000 ROWS) REPEATABLE (42)"
  },
  "by_hour__a6ee8404a34f": {
   "name": "by_hour",
@@ -1339,7 +1339,7 @@
    "level-off-climb-start"
   ],
   "kwargs": {},
-  "sql": "SELECT lat, lon\nFROM (\n    SELECT latitude AS lat, longitude AS lon\n    FROM read_parquet('flight_events/flight_events_20260812.parquet')\n    WHERE type = 'level-off-climb-start'\n      AND latitude IS NOT NULL AND longitude IS NOT NULL\n)\nUSING SAMPLE reservoir(20000 ROWS) REPEATABLE (42)"
+  "sql": "SELECT *\nFROM (\n    SELECT latitude AS lat, longitude AS lon, type, event_time, altitude_ft, distance_flown_nm, time_passed_s, info, trim(flt_id) AS flt_id, adep, ades\n    FROM read_parquet('flight_events/flight_events_20260812.parquet')\n    WHERE type = 'level-off-climb-start'\n      AND latitude IS NOT NULL AND longitude IS NOT NULL\n)\nUSING SAMPLE reservoir(5000 ROWS) REPEATABLE (42)"
  },
  "by_hour__ba80da1fab97": {
   "name": "by_hour",
@@ -1385,7 +1385,7 @@
    "ALDT"
   ],
   "kwargs": {},
-  "sql": "SELECT lat, lon\nFROM (\n    SELECT latitude AS lat, longitude AS lon\n    FROM read_parquet('flight_events/flight_events_20260812.parquet')\n    WHERE type = 'ALDT'\n      AND latitude IS NOT NULL AND longitude IS NOT NULL\n)\nUSING SAMPLE reservoir(20000 ROWS) REPEATABLE (42)"
+  "sql": "SELECT *\nFROM (\n    SELECT latitude AS lat, longitude AS lon, type, event_time, altitude_ft, distance_flown_nm, time_passed_s, info, trim(flt_id) AS flt_id, adep, ades\n    FROM read_parquet('flight_events/flight_events_20260812.parquet')\n    WHERE type = 'ALDT'\n      AND latitude IS NOT NULL AND longitude IS NOT NULL\n)\nUSING SAMPLE reservoir(5000 ROWS) REPEATABLE (42)"
  },
  "by_hour__36fb620c832e": {
   "name": "by_hour",
@@ -1431,7 +1431,7 @@
    "ATOT"
   ],
   "kwargs": {},
-  "sql": "SELECT lat, lon\nFROM (\n    SELECT latitude AS lat, longitude AS lon\n    FROM read_parquet('flight_events/flight_events_20260812.parquet')\n    WHERE type = 'ATOT'\n      AND latitude IS NOT NULL AND longitude IS NOT NULL\n)\nUSING SAMPLE reservoir(20000 ROWS) REPEATABLE (42)"
+  "sql": "SELECT *\nFROM (\n    SELECT latitude AS lat, longitude AS lon, type, event_time, altitude_ft, distance_flown_nm, time_passed_s, info, trim(flt_id) AS flt_id, adep, ades\n    FROM read_parquet('flight_events/flight_events_20260812.parquet')\n    WHERE type = 'ATOT'\n      AND latitude IS NOT NULL AND longitude IS NOT NULL\n)\nUSING SAMPLE reservoir(5000 ROWS) REPEATABLE (42)"
  },
  "by_hour__460ce146f7a2": {
   "name": "by_hour",
@@ -1477,7 +1477,7 @@
    "entry-apron"
   ],
   "kwargs": {},
-  "sql": "SELECT lat, lon\nFROM (\n    SELECT latitude AS lat, longitude AS lon\n    FROM read_parquet('flight_events/flight_events_20260812.parquet')\n    WHERE type = 'entry-apron'\n      AND latitude IS NOT NULL AND longitude IS NOT NULL\n)\nUSING SAMPLE reservoir(20000 ROWS) REPEATABLE (42)"
+  "sql": "SELECT *\nFROM (\n    SELECT latitude AS lat, longitude AS lon, type, event_time, altitude_ft, distance_flown_nm, time_passed_s, info, trim(flt_id) AS flt_id, adep, ades\n    FROM read_parquet('flight_events/flight_events_20260812.parquet')\n    WHERE type = 'entry-apron'\n      AND latitude IS NOT NULL AND longitude IS NOT NULL\n)\nUSING SAMPLE reservoir(5000 ROWS) REPEATABLE (42)"
  },
  "by_hour__a334130a345a": {
   "name": "by_hour",
@@ -1523,7 +1523,7 @@
    "exit-apron"
   ],
   "kwargs": {},
-  "sql": "SELECT lat, lon\nFROM (\n    SELECT latitude AS lat, longitude AS lon\n    FROM read_parquet('flight_events/flight_events_20260812.parquet')\n    WHERE type = 'exit-apron'\n      AND latitude IS NOT NULL AND longitude IS NOT NULL\n)\nUSING SAMPLE reservoir(20000 ROWS) REPEATABLE (42)"
+  "sql": "SELECT *\nFROM (\n    SELECT latitude AS lat, longitude AS lon, type, event_time, altitude_ft, distance_flown_nm, time_passed_s, info, trim(flt_id) AS flt_id, adep, ades\n    FROM read_parquet('flight_events/flight_events_20260812.parquet')\n    WHERE type = 'exit-apron'\n      AND latitude IS NOT NULL AND longitude IS NOT NULL\n)\nUSING SAMPLE reservoir(5000 ROWS) REPEATABLE (42)"
  },
  "by_hour__a9d40de07882": {
   "name": "by_hour",
@@ -1569,7 +1569,7 @@
    "runway-vacated"
   ],
   "kwargs": {},
-  "sql": "SELECT lat, lon\nFROM (\n    SELECT latitude AS lat, longitude AS lon\n    FROM read_parquet('flight_events/flight_events_20260812.parquet')\n    WHERE type = 'runway-vacated'\n      AND latitude IS NOT NULL AND longitude IS NOT NULL\n)\nUSING SAMPLE reservoir(20000 ROWS) REPEATABLE (42)"
+  "sql": "SELECT *\nFROM (\n    SELECT latitude AS lat, longitude AS lon, type, event_time, altitude_ft, distance_flown_nm, time_passed_s, info, trim(flt_id) AS flt_id, adep, ades\n    FROM read_parquet('flight_events/flight_events_20260812.parquet')\n    WHERE type = 'runway-vacated'\n      AND latitude IS NOT NULL AND longitude IS NOT NULL\n)\nUSING SAMPLE reservoir(5000 ROWS) REPEATABLE (42)"
  },
  "by_hour__bb11262aa4c2": {
   "name": "by_hour",
@@ -1615,7 +1615,7 @@
    "take-off-roll"
   ],
   "kwargs": {},
-  "sql": "SELECT lat, lon\nFROM (\n    SELECT latitude AS lat, longitude AS lon\n    FROM read_parquet('flight_events/flight_events_20260812.parquet')\n    WHERE type = 'take-off-roll'\n      AND latitude IS NOT NULL AND longitude IS NOT NULL\n)\nUSING SAMPLE reservoir(20000 ROWS) REPEATABLE (42)"
+  "sql": "SELECT *\nFROM (\n    SELECT latitude AS lat, longitude AS lon, type, event_time, altitude_ft, distance_flown_nm, time_passed_s, info, trim(flt_id) AS flt_id, adep, ades\n    FROM read_parquet('flight_events/flight_events_20260812.parquet')\n    WHERE type = 'take-off-roll'\n      AND latitude IS NOT NULL AND longitude IS NOT NULL\n)\nUSING SAMPLE reservoir(5000 ROWS) REPEATABLE (42)"
  },
  "by_hour__499d9d17ddf1": {
   "name": "by_hour",
@@ -1661,7 +1661,7 @@
    "line-up"
   ],
   "kwargs": {},
-  "sql": "SELECT lat, lon\nFROM (\n    SELECT latitude AS lat, longitude AS lon\n    FROM read_parquet('flight_events/flight_events_20260812.parquet')\n    WHERE type = 'line-up'\n      AND latitude IS NOT NULL AND longitude IS NOT NULL\n)\nUSING SAMPLE reservoir(20000 ROWS) REPEATABLE (42)"
+  "sql": "SELECT *\nFROM (\n    SELECT latitude AS lat, longitude AS lon, type, event_time, altitude_ft, distance_flown_nm, time_passed_s, info, trim(flt_id) AS flt_id, adep, ades\n    FROM read_parquet('flight_events/flight_events_20260812.parquet')\n    WHERE type = 'line-up'\n      AND latitude IS NOT NULL AND longitude IS NOT NULL\n)\nUSING SAMPLE reservoir(5000 ROWS) REPEATABLE (42)"
  },
  "by_hour__c5aca4686fbc": {
   "name": "by_hour",
@@ -1707,7 +1707,7 @@
    "xing-runway-threshold"
   ],
   "kwargs": {},
-  "sql": "SELECT lat, lon\nFROM (\n    SELECT latitude AS lat, longitude AS lon\n    FROM read_parquet('flight_events/flight_events_20260812.parquet')\n    WHERE type = 'xing-runway-threshold'\n      AND latitude IS NOT NULL AND longitude IS NOT NULL\n)\nUSING SAMPLE reservoir(20000 ROWS) REPEATABLE (42)"
+  "sql": "SELECT *\nFROM (\n    SELECT latitude AS lat, longitude AS lon, type, event_time, altitude_ft, distance_flown_nm, time_passed_s, info, trim(flt_id) AS flt_id, adep, ades\n    FROM read_parquet('flight_events/flight_events_20260812.parquet')\n    WHERE type = 'xing-runway-threshold'\n      AND latitude IS NOT NULL AND longitude IS NOT NULL\n)\nUSING SAMPLE reservoir(5000 ROWS) REPEATABLE (42)"
  },
  "by_hour__74d56fae91e9": {
   "name": "by_hour",
@@ -1753,7 +1753,7 @@
    "AOBT"
   ],
   "kwargs": {},
-  "sql": "SELECT lat, lon\nFROM (\n    SELECT latitude AS lat, longitude AS lon\n    FROM read_parquet('flight_events/flight_events_20260812.parquet')\n    WHERE type = 'AOBT'\n      AND latitude IS NOT NULL AND longitude IS NOT NULL\n)\nUSING SAMPLE reservoir(20000 ROWS) REPEATABLE (42)"
+  "sql": "SELECT *\nFROM (\n    SELECT latitude AS lat, longitude AS lon, type, event_time, altitude_ft, distance_flown_nm, time_passed_s, info, trim(flt_id) AS flt_id, adep, ades\n    FROM read_parquet('flight_events/flight_events_20260812.parquet')\n    WHERE type = 'AOBT'\n      AND latitude IS NOT NULL AND longitude IS NOT NULL\n)\nUSING SAMPLE reservoir(5000 ROWS) REPEATABLE (42)"
  },
  "by_hour__560bdee9f21b": {
   "name": "by_hour",
@@ -1799,7 +1799,7 @@
    "AIBT"
   ],
   "kwargs": {},
-  "sql": "SELECT lat, lon\nFROM (\n    SELECT latitude AS lat, longitude AS lon\n    FROM read_parquet('flight_events/flight_events_20260812.parquet')\n    WHERE type = 'AIBT'\n      AND latitude IS NOT NULL AND longitude IS NOT NULL\n)\nUSING SAMPLE reservoir(20000 ROWS) REPEATABLE (42)"
+  "sql": "SELECT *\nFROM (\n    SELECT latitude AS lat, longitude AS lon, type, event_time, altitude_ft, distance_flown_nm, time_passed_s, info, trim(flt_id) AS flt_id, adep, ades\n    FROM read_parquet('flight_events/flight_events_20260812.parquet')\n    WHERE type = 'AIBT'\n      AND latitude IS NOT NULL AND longitude IS NOT NULL\n)\nUSING SAMPLE reservoir(5000 ROWS) REPEATABLE (42)"
  },
  "by_hour__fafabb12ff9a": {
   "name": "by_hour",
@@ -1845,7 +1845,7 @@
    "entry-threshold"
   ],
   "kwargs": {},
-  "sql": "SELECT lat, lon\nFROM (\n    SELECT latitude AS lat, longitude AS lon\n    FROM read_parquet('flight_events/flight_events_20260812.parquet')\n    WHERE type = 'entry-threshold'\n      AND latitude IS NOT NULL AND longitude IS NOT NULL\n)\nUSING SAMPLE reservoir(20000 ROWS) REPEATABLE (42)"
+  "sql": "SELECT *\nFROM (\n    SELECT latitude AS lat, longitude AS lon, type, event_time, altitude_ft, distance_flown_nm, time_passed_s, info, trim(flt_id) AS flt_id, adep, ades\n    FROM read_parquet('flight_events/flight_events_20260812.parquet')\n    WHERE type = 'entry-threshold'\n      AND latitude IS NOT NULL AND longitude IS NOT NULL\n)\nUSING SAMPLE reservoir(5000 ROWS) REPEATABLE (42)"
  },
  "by_hour__9643b410757f": {
   "name": "by_hour",
@@ -1891,7 +1891,7 @@
    "exit-threshold"
   ],
   "kwargs": {},
-  "sql": "SELECT lat, lon\nFROM (\n    SELECT latitude AS lat, longitude AS lon\n    FROM read_parquet('flight_events/flight_events_20260812.parquet')\n    WHERE type = 'exit-threshold'\n      AND latitude IS NOT NULL AND longitude IS NOT NULL\n)\nUSING SAMPLE reservoir(20000 ROWS) REPEATABLE (42)"
+  "sql": "SELECT *\nFROM (\n    SELECT latitude AS lat, longitude AS lon, type, event_time, altitude_ft, distance_flown_nm, time_passed_s, info, trim(flt_id) AS flt_id, adep, ades\n    FROM read_parquet('flight_events/flight_events_20260812.parquet')\n    WHERE type = 'exit-threshold'\n      AND latitude IS NOT NULL AND longitude IS NOT NULL\n)\nUSING SAMPLE reservoir(5000 ROWS) REPEATABLE (42)"
  },
  "by_hour__4e9a62c480db": {
   "name": "by_hour",
@@ -1937,7 +1937,7 @@
    "pms-merge-point"
   ],
   "kwargs": {},
-  "sql": "SELECT lat, lon\nFROM (\n    SELECT latitude AS lat, longitude AS lon\n    FROM read_parquet('flight_events/flight_events_20260812.parquet')\n    WHERE type = 'pms-merge-point'\n      AND latitude IS NOT NULL AND longitude IS NOT NULL\n)\nUSING SAMPLE reservoir(20000 ROWS) REPEATABLE (42)"
+  "sql": "SELECT *\nFROM (\n    SELECT latitude AS lat, longitude AS lon, type, event_time, altitude_ft, distance_flown_nm, time_passed_s, info, trim(flt_id) AS flt_id, adep, ades\n    FROM read_parquet('flight_events/flight_events_20260812.parquet')\n    WHERE type = 'pms-merge-point'\n      AND latitude IS NOT NULL AND longitude IS NOT NULL\n)\nUSING SAMPLE reservoir(5000 ROWS) REPEATABLE (42)"
  },
  "by_hour__243ac637f072": {
   "name": "by_hour",
@@ -1983,7 +1983,7 @@
    "holding-end"
   ],
   "kwargs": {},
-  "sql": "SELECT lat, lon\nFROM (\n    SELECT latitude AS lat, longitude AS lon\n    FROM read_parquet('flight_events/flight_events_20260812.parquet')\n    WHERE type = 'holding-end'\n      AND latitude IS NOT NULL AND longitude IS NOT NULL\n)\nUSING SAMPLE reservoir(20000 ROWS) REPEATABLE (42)"
+  "sql": "SELECT *\nFROM (\n    SELECT latitude AS lat, longitude AS lon, type, event_time, altitude_ft, distance_flown_nm, time_passed_s, info, trim(flt_id) AS flt_id, adep, ades\n    FROM read_parquet('flight_events/flight_events_20260812.parquet')\n    WHERE type = 'holding-end'\n      AND latitude IS NOT NULL AND longitude IS NOT NULL\n)\nUSING SAMPLE reservoir(5000 ROWS) REPEATABLE (42)"
  },
  "by_hour__47a0c0338c67": {
   "name": "by_hour",
@@ -2029,7 +2029,7 @@
    "holding-start"
   ],
   "kwargs": {},
-  "sql": "SELECT lat, lon\nFROM (\n    SELECT latitude AS lat, longitude AS lon\n    FROM read_parquet('flight_events/flight_events_20260812.parquet')\n    WHERE type = 'holding-start'\n      AND latitude IS NOT NULL AND longitude IS NOT NULL\n)\nUSING SAMPLE reservoir(20000 ROWS) REPEATABLE (42)"
+  "sql": "SELECT *\nFROM (\n    SELECT latitude AS lat, longitude AS lon, type, event_time, altitude_ft, distance_flown_nm, time_passed_s, info, trim(flt_id) AS flt_id, adep, ades\n    FROM read_parquet('flight_events/flight_events_20260812.parquet')\n    WHERE type = 'holding-start'\n      AND latitude IS NOT NULL AND longitude IS NOT NULL\n)\nUSING SAMPLE reservoir(5000 ROWS) REPEATABLE (42)"
  },
  "by_hour__d2356a054559": {
   "name": "by_hour",
@@ -2075,7 +2075,7 @@
    "entry-deicing_pad"
   ],
   "kwargs": {},
-  "sql": "SELECT lat, lon\nFROM (\n    SELECT latitude AS lat, longitude AS lon\n    FROM read_parquet('flight_events/flight_events_20260812.parquet')\n    WHERE type = 'entry-deicing_pad'\n      AND latitude IS NOT NULL AND longitude IS NOT NULL\n)\nUSING SAMPLE reservoir(20000 ROWS) REPEATABLE (42)"
+  "sql": "SELECT *\nFROM (\n    SELECT latitude AS lat, longitude AS lon, type, event_time, altitude_ft, distance_flown_nm, time_passed_s, info, trim(flt_id) AS flt_id, adep, ades\n    FROM read_parquet('flight_events/flight_events_20260812.parquet')\n    WHERE type = 'entry-deicing_pad'\n      AND latitude IS NOT NULL AND longitude IS NOT NULL\n)\nUSING SAMPLE reservoir(5000 ROWS) REPEATABLE (42)"
  },
  "by_hour__132616fcd45c": {
   "name": "by_hour",
@@ -2121,7 +2121,7 @@
    "exit-deicing_pad"
   ],
   "kwargs": {},
-  "sql": "SELECT lat, lon\nFROM (\n    SELECT latitude AS lat, longitude AS lon\n    FROM read_parquet('flight_events/flight_events_20260812.parquet')\n    WHERE type = 'exit-deicing_pad'\n      AND latitude IS NOT NULL AND longitude IS NOT NULL\n)\nUSING SAMPLE reservoir(20000 ROWS) REPEATABLE (42)"
+  "sql": "SELECT *\nFROM (\n    SELECT latitude AS lat, longitude AS lon, type, event_time, altitude_ft, distance_flown_nm, time_passed_s, info, trim(flt_id) AS flt_id, adep, ades\n    FROM read_parquet('flight_events/flight_events_20260812.parquet')\n    WHERE type = 'exit-deicing_pad'\n      AND latitude IS NOT NULL AND longitude IS NOT NULL\n)\nUSING SAMPLE reservoir(5000 ROWS) REPEATABLE (42)"
  },
  "by_hour__06f1ac20eb29": {
   "name": "by_hour",
@@ -2167,7 +2167,7 @@
    "go-around"
   ],
   "kwargs": {},
-  "sql": "SELECT lat, lon\nFROM (\n    SELECT latitude AS lat, longitude AS lon\n    FROM read_parquet('flight_events/flight_events_20260812.parquet')\n    WHERE type = 'go-around'\n      AND latitude IS NOT NULL AND longitude IS NOT NULL\n)\nUSING SAMPLE reservoir(20000 ROWS) REPEATABLE (42)"
+  "sql": "SELECT *\nFROM (\n    SELECT latitude AS lat, longitude AS lon, type, event_time, altitude_ft, distance_flown_nm, time_passed_s, info, trim(flt_id) AS flt_id, adep, ades\n    FROM read_parquet('flight_events/flight_events_20260812.parquet')\n    WHERE type = 'go-around'\n      AND latitude IS NOT NULL AND longitude IS NOT NULL\n)\nUSING SAMPLE reservoir(5000 ROWS) REPEATABLE (42)"
  },
  "by_hour__11c489e0faeb": {
   "name": "by_hour",
@@ -2213,7 +2213,7 @@
    "pms-leg-entry"
   ],
   "kwargs": {},
-  "sql": "SELECT lat, lon\nFROM (\n    SELECT latitude AS lat, longitude AS lon\n    FROM read_parquet('flight_events/flight_events_20260812.parquet')\n    WHERE type = 'pms-leg-entry'\n      AND latitude IS NOT NULL AND longitude IS NOT NULL\n)\nUSING SAMPLE reservoir(20000 ROWS) REPEATABLE (42)"
+  "sql": "SELECT *\nFROM (\n    SELECT latitude AS lat, longitude AS lon, type, event_time, altitude_ft, distance_flown_nm, time_passed_s, info, trim(flt_id) AS flt_id, adep, ades\n    FROM read_parquet('flight_events/flight_events_20260812.parquet')\n    WHERE type = 'pms-leg-entry'\n      AND latitude IS NOT NULL AND longitude IS NOT NULL\n)\nUSING SAMPLE reservoir(5000 ROWS) REPEATABLE (42)"
  },
  "by_hour__3c99847a21ba": {
   "name": "by_hour",
@@ -2259,7 +2259,7 @@
    "pms-leg-exit"
   ],
   "kwargs": {},
-  "sql": "SELECT lat, lon\nFROM (\n    SELECT latitude AS lat, longitude AS lon\n    FROM read_parquet('flight_events/flight_events_20260812.parquet')\n    WHERE type = 'pms-leg-exit'\n      AND latitude IS NOT NULL AND longitude IS NOT NULL\n)\nUSING SAMPLE reservoir(20000 ROWS) REPEATABLE (42)"
+  "sql": "SELECT *\nFROM (\n    SELECT latitude AS lat, longitude AS lon, type, event_time, altitude_ft, distance_flown_nm, time_passed_s, info, trim(flt_id) AS flt_id, adep, ades\n    FROM read_parquet('flight_events/flight_events_20260812.parquet')\n    WHERE type = 'pms-leg-exit'\n      AND latitude IS NOT NULL AND longitude IS NOT NULL\n)\nUSING SAMPLE reservoir(5000 ROWS) REPEATABLE (42)"
  },
  "by_hour__12da6b5bbe0a": {
   "name": "by_hour",
@@ -2305,7 +2305,7 @@
    "entry-hangar"
   ],
   "kwargs": {},
-  "sql": "SELECT lat, lon\nFROM (\n    SELECT latitude AS lat, longitude AS lon\n    FROM read_parquet('flight_events/flight_events_20260812.parquet')\n    WHERE type = 'entry-hangar'\n      AND latitude IS NOT NULL AND longitude IS NOT NULL\n)\nUSING SAMPLE reservoir(20000 ROWS) REPEATABLE (42)"
+  "sql": "SELECT *\nFROM (\n    SELECT latitude AS lat, longitude AS lon, type, event_time, altitude_ft, distance_flown_nm, time_passed_s, info, trim(flt_id) AS flt_id, adep, ades\n    FROM read_parquet('flight_events/flight_events_20260812.parquet')\n    WHERE type = 'entry-hangar'\n      AND latitude IS NOT NULL AND longitude IS NOT NULL\n)\nUSING SAMPLE reservoir(5000 ROWS) REPEATABLE (42)"
  },
  "by_hour__3395f72c2466": {
   "name": "by_hour",
@@ -2351,7 +2351,7 @@
    "exit-hangar"
   ],
   "kwargs": {},
-  "sql": "SELECT lat, lon\nFROM (\n    SELECT latitude AS lat, longitude AS lon\n    FROM read_parquet('flight_events/flight_events_20260812.parquet')\n    WHERE type = 'exit-hangar'\n      AND latitude IS NOT NULL AND longitude IS NOT NULL\n)\nUSING SAMPLE reservoir(20000 ROWS) REPEATABLE (42)"
+  "sql": "SELECT *\nFROM (\n    SELECT latitude AS lat, longitude AS lon, type, event_time, altitude_ft, distance_flown_nm, time_passed_s, info, trim(flt_id) AS flt_id, adep, ades\n    FROM read_parquet('flight_events/flight_events_20260812.parquet')\n    WHERE type = 'exit-hangar'\n      AND latitude IS NOT NULL AND longitude IS NOT NULL\n)\nUSING SAMPLE reservoir(5000 ROWS) REPEATABLE (42)"
  },
  "by_hour__a04215c5d184": {
   "name": "by_hour",
@@ -2397,7 +2397,7 @@
    "runway-crossing-entry"
   ],
   "kwargs": {},
-  "sql": "SELECT lat, lon\nFROM (\n    SELECT latitude AS lat, longitude AS lon\n    FROM read_parquet('flight_events/flight_events_20260812.parquet')\n    WHERE type = 'runway-crossing-entry'\n      AND latitude IS NOT NULL AND longitude IS NOT NULL\n)\nUSING SAMPLE reservoir(20000 ROWS) REPEATABLE (42)"
+  "sql": "SELECT *\nFROM (\n    SELECT latitude AS lat, longitude AS lon, type, event_time, altitude_ft, distance_flown_nm, time_passed_s, info, trim(flt_id) AS flt_id, adep, ades\n    FROM read_parquet('flight_events/flight_events_20260812.parquet')\n    WHERE type = 'runway-crossing-entry'\n      AND latitude IS NOT NULL AND longitude IS NOT NULL\n)\nUSING SAMPLE reservoir(5000 ROWS) REPEATABLE (42)"
  },
  "by_hour__235ff658f234": {
   "name": "by_hour",
@@ -2443,7 +2443,7 @@
    "runway-crossing-vacated"
   ],
   "kwargs": {},
-  "sql": "SELECT lat, lon\nFROM (\n    SELECT latitude AS lat, longitude AS lon\n    FROM read_parquet('flight_events/flight_events_20260812.parquet')\n    WHERE type = 'runway-crossing-vacated'\n      AND latitude IS NOT NULL AND longitude IS NOT NULL\n)\nUSING SAMPLE reservoir(20000 ROWS) REPEATABLE (42)"
+  "sql": "SELECT *\nFROM (\n    SELECT latitude AS lat, longitude AS lon, type, event_time, altitude_ft, distance_flown_nm, time_passed_s, info, trim(flt_id) AS flt_id, adep, ades\n    FROM read_parquet('flight_events/flight_events_20260812.parquet')\n    WHERE type = 'runway-crossing-vacated'\n      AND latitude IS NOT NULL AND longitude IS NOT NULL\n)\nUSING SAMPLE reservoir(5000 ROWS) REPEATABLE (42)"
  },
  "by_hour__024da25dc164": {
   "name": "by_hour",
@@ -3002,15 +3002,6 @@
   ],
   "kwargs": {},
   "sql": "WITH e AS (\n    SELECT hour(event_time) AS hour, CASE WHEN json_valid(info) THEN json_extract_string(info, '$.runway') END AS runway,\n           CASE WHEN json_valid(info) THEN json_extract_string(info, '$.apt_icao') END AS airport,\n           CASE type WHEN 'ATOT' THEN 'take-off' ELSE 'landing' END\n               AS kind\n    FROM read_parquet('flight_events/flight_events_20260812.parquet')\n    WHERE type IN ('ATOT', 'ALDT')\n)\nSELECT hour, runway, kind, count(*) AS movements\nFROM e\nWHERE airport = 'LTAI' AND runway IS NOT NULL\nGROUP BY hour, runway, kind\nORDER BY hour, runway, kind"
- },
- "flight_events__8a6a7207a62a": {
-  "name": "flight_events",
-  "args": [
-   "2026-08-12",
-   "0001a56e9f2e8d74_1786565784"
-  ],
-  "kwargs": {},
-  "sql": "SELECT event_id, type, event_time, latitude AS lat, longitude AS lon,\n       altitude_ft, version, info, distance_flown_nm, time_passed_s,\n       holding_duration_s, holding_distance_nm, holding_circuits,\n       pms_leg_time_s, pms_leg_distance_nm, pms_direct_to_distance_nm\nFROM read_parquet('flight_events/flight_events_20260812.parquet')\nWHERE flight_id = '0001a56e9f2e8d74_1786565784'\nORDER BY event_time, event_id"
  },
  "showcase__6a8fac684624": {
   "name": "showcase",
