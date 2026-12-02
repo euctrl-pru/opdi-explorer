@@ -6,7 +6,8 @@ import pandas as pd
 import streamlit as st
 
 from opdi_explorer import config
-from opdi_explorer import cache, catalogue, charts, names, tracks, ui
+from opdi_explorer import (cache, catalogue, charts, details, names,
+                           tracks, ui)
 
 
 def _when(value) -> str:
@@ -21,6 +22,11 @@ def _drawn(day, f, events) -> None:
         f"Drawn on its track, all {len(events)} events fall into place: "
         "on the ground at each end, the climb, the cruise and the descent. "
         "Hover a dot for what the event measured.")
+    st.info("**Tip:** Select a different day to see another sample "
+            "trajectory (the day picker is at the top right), or go to the "
+            "One flight step for a choice of flights each day.", icon="💡")
+    if "flight" in ui.PAGES:
+        st.page_link(ui.PAGES["flight"], label="Go to One flight →")
     if track is None:
         st.info("No track was saved for this flight: the events alone are "
                 "drawn, joined in time order, which is not the path flown.")
@@ -98,13 +104,14 @@ def render() -> None:
                 f"In the flight events table the same `flight_id` has "
                 f"**{len(ev.frame)} rows**:")
             ui.table(
-                [(_when(e["event_time"]), e["type"],
+                [(_when(e["event_time"]), e["type"], details.measures(e),
                   catalogue.event(e["type"]).description,
                   "" if pd.isna(e["altitude_ft"])
                   else f"{e['altitude_ft']:,.0f}")
                  for _, e in ev.frame.iterrows()],
-                ["time (UTC)", "type", "what it means", "altitude (ft)"],
-                ["k", "k", "", "k"])
+                ["time (UTC)", "type", "detail", "what it means",
+                 "altitude (ft)"],
+                ["k", "k", "", "", "k"])
             st.markdown("The query for this flight's events:")
             st.code(ev.sql, language="sql")
         _drawn(day, f, ev.frame)

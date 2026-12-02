@@ -306,6 +306,16 @@ def build_release(root, with_point_merge=True):
     return {f["flight_id"]: f for f in flights}
 
 
+@pytest.fixture(autouse=True)
+def _no_real_cache(tmp_path_factory, monkeypatch):
+    """Every test starts on an empty cache folder, never the repository's
+    `cache/`: a test that needs saved answers builds them (see
+    `explorer_cache`), and what the real cache holds cannot change a
+    result."""
+    monkeypatch.setattr(config, "CACHE_DIR",
+                        tmp_path_factory.mktemp("no_cache"))
+
+
 def _point_at(monkeypatch, root):
     monkeypatch.setattr(config, "RELEASE", str(root))
     monkeypatch.setattr(read, "_CON", None)

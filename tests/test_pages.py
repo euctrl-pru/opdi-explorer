@@ -276,6 +276,10 @@ def test_the_start_keeps_every_event_of_the_example_in_one_block(
     inside = "\n".join(str(m.value) for m in block[0].markdown)
     assert "22 rows" in inside                       # H1's events, all of them
     assert inside.count("<tr>") == 22 + 1            # and the header
+    # What each event measured, as in the hovers.
+    assert "runway 25R at Frankfurt am Main (EDDF)" in inside
+    assert "taxiway N at Frankfurt am Main (EDDF)" in inside
+    assert "racetrack, 2.0 circuits, 10 minutes, 30.0 NM" in inside
     assert any("flight_events" in c.value for c in block[0].code)
 
 
@@ -291,3 +295,10 @@ def test_every_track_chart_notes_its_source_and_the_events_theirs(
         assert len(notes) >= charts_with_track
         assert "ADS-B reports only" in ui.TRACK_NOTE
         assert "ADS-B and ADS-C" in ui.TRACK_NOTE
+
+
+def test_the_start_suggests_another_day_for_another_trajectory(
+        explorer_cache):
+    text = all_text(run_step("start"))
+    assert "Select a different day to see another sample trajectory" in text
+    assert "One flight step" in text
