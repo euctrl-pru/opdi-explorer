@@ -592,6 +592,7 @@ def flight_profile(track, events):
     if not _none(track):
         fig.add_trace(go.Scatter(
             x=track["event_time"], y=track["altitude_ft"], mode="lines",
+            connectgaps=True,       # over altitudes blanked as glitches
             line=dict(width=2, color=style.TRACK), name="OpenSky track",
             hovertemplate="%{x|%H:%M:%S}<br>%{y:,.0f} ft<extra></extra>"))
     else:

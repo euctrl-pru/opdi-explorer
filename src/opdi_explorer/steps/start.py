@@ -6,7 +6,7 @@ import pandas as pd
 import streamlit as st
 
 from opdi_explorer import config
-from opdi_explorer import cache, catalogue, charts, ui
+from opdi_explorer import cache, catalogue, charts, tracks, ui
 
 
 def _when(value) -> str:
@@ -15,7 +15,8 @@ def _when(value) -> str:
 
 def _drawn(day, f, events) -> None:
     """The example on its track and in height, with its events on both."""
-    track = cache.load_track(config.CACHE_DIR, day, f["flight_id"])
+    track = tracks.clean(cache.load_track(config.CACHE_DIR, day,
+                                          f["flight_id"]))
     st.markdown(
         f"Drawn on its track, all {len(events)} events fall into place: "
         "on the ground at each end, the climb, the cruise and the descent. "
@@ -25,8 +26,10 @@ def _drawn(day, f, events) -> None:
                 "drawn, joined in time order, which is not the path flown.")
     st.plotly_chart(charts.flight_map(track, events, height=460,
                                       width=1000), key="example_map")
+    ui.track_note()
     st.plotly_chart(charts.flight_profile(track, events),
                     key="example_profile")
+    ui.track_note()
     st.caption(
         "Why this flight: of the day's flights followed from stand to stand "
         "— off block, taxi, line-up, take-off roll, take-off, top of climb, "

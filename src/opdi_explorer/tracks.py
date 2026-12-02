@@ -17,6 +17,7 @@ import datetime as dt
 import math
 from typing import Callable, List, Optional
 
+import numpy as np
 import pandas as pd
 
 from opdi_explorer import config, read
@@ -143,3 +144,57 @@ def thin(frame: pd.DataFrame, max_points: int = MAX_POINTS) -> pd.DataFrame:
     if kept.index[-1] != frame.index[-1]:
         kept = pd.concat([kept, frame.iloc[[-1]]])
     return kept
+
+
+#: Reports compared with each other to find a glitch: the report and three
+#: either side. Up to three glitched reports in a row stand out from them.
+GLITCH_WINDOW = 7
+
+#: How far a report may be from the median position of its window, in NM,
+#: before it is taken for a glitch. Along a straight path or a turn the
+#: median moves with the aircraft, so a real report is well within it.
+MAX_OFF_TRACK_NM = 2.0
+
+#: How far a report's altitude may be from the median altitude of its
+#: window, in feet. A climb or descent moves the median along with it.
+MAX_OFF_ALTITUDE_FT = 1000.0
+
+
+def clean(frame: Optional[pd.DataFrame]) -> Optional[pd.DataFrame]:
+    """The track without its glitches, for drawing.
+
+    OpenSky's raw reports have the odd sudden jump: a position tens of miles
+    off for a report or two, an altitude thousands of feet off. And while no
+    new position arrives, the last one is repeated; only the first is kept.
+    Each report
+    is compared with the median of the reports around it. One too far from
+    that median position is dropped; one too far from that median altitude
+    keeps its position and loses its altitude. A rough filter: it removes
+    spikes, not the slower drift of a poor receiver.
+    """
+    if frame is None or len(frame) < 3:
+        return frame
+    out = frame.sort_values("event_time")
+    # A position repeated report after report is the last one received,
+    # held until a new one came: drawn once, the line runs straight on to
+    # the next real report instead of stepping.
+    held = ((out["lat"] == out["lat"].shift())
+            & (out["lon"] == out["lon"].shift()))
+    out = out[~held]
+
+    def median(column):
+        return out[column].rolling(GLITCH_WINDOW, center=True,
+                                   min_periods=1).median()
+
+    lat, lon = median("lat"), median("lon")
+    dlat = (out["lat"] - lat) * 60
+    dlon = (out["lon"] - lon) * 60 * np.cos(np.radians(out["lat"]))
+    off_track = np.hypot(dlat, dlon) > MAX_OFF_TRACK_NM
+    out = out[~off_track.fillna(False)]
+
+    alt = median("altitude_ft")
+    off_alt = (out["altitude_ft"] - alt).abs() > MAX_OFF_ALTITUDE_FT
+    if off_alt.any():
+        out = out.copy()
+        out.loc[off_alt, "altitude_ft"] = np.nan
+    return out

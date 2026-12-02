@@ -4,7 +4,7 @@ import pandas as pd
 import streamlit as st
 
 from opdi_explorer import config
-from opdi_explorer import build, cache, catalogue, charts, data, style, ui
+from opdi_explorer import build, cache, catalogue, charts, data, style, tracks, ui
 from opdi_explorer.details import info as _info, measures as _measures, num as _num
 
 #: Minutes of track shown either side of a holding, go-around or leg.
@@ -17,7 +17,7 @@ _MAX_CLOSE_UPS = 3
 
 def _track(day, flight_id):
     """The saved track, or the reason there is none."""
-    track = cache.load_track(config.CACHE_DIR, day, flight_id)
+    track = tracks.clean(cache.load_track(config.CACHE_DIR, day, flight_id))
     if track is None:
         return None, "No track was saved for this flight."
     return track, None
@@ -112,7 +112,9 @@ def _close_ups(track, events) -> None:
             start -= pd.Timedelta(seconds=seconds)   # these mark the end
         a, b = st.columns([3, 2])
         with a:
-            st.plotly_chart(charts.zoom_map(track, events, start, end), key=f"closeup_{n}")
+            st.plotly_chart(charts.zoom_map(track, events, start, end),
+                            key=f"closeup_{n}")
+            ui.track_note()
         with b:
             st.markdown(f"**{title}** at {at:%H:%M:%S} UTC")
             st.markdown(_measures(e))
@@ -158,6 +160,7 @@ def _ground_views(track, events, f) -> None:
             st.plotly_chart(
                 charts.zoom_map(track, events, start, end, height=420,
                                 width=500), key=f"ground_{title}")
+            ui.track_note()
 
 
 def render() -> None:
@@ -218,10 +221,12 @@ def render() -> None:
         "they are drawn where the aircraft was at that time, over the rest."
         + (f" Not on the map, because they are a time without a position: "
            f"{', '.join(unplaced)}." if unplaced else ""))
+    ui.track_note()
 
     st.subheader("Height over time")
     st.plotly_chart(charts.flight_profile(track, ev),
                     key="flight_profile")
+    ui.track_note()
 
     st.subheader("Everything that happened, in order")
     st.plotly_chart(charts.event_timeline(ev),

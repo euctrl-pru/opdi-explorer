@@ -172,6 +172,17 @@ def query(result: data.Result, label: str = "Show the query") -> None:
                    "files.")
 
 
+#: Under every chart that draws a flight's track.
+TRACK_NOTE = ("Track: ADS-B reports only, roughly cleaned of sudden jumps. "
+              "Events: computed from ADS-B and ADS-C, so one can sit off the "
+              "drawn track.")
+
+
+def track_note() -> None:
+    """The small note on where the track and the events come from."""
+    st.caption(TRACK_NOTE)
+
+
 def question(text: str, answer: Optional[str] = None) -> None:
     st.markdown(f"<div class='ex-q'>{text}</div>", unsafe_allow_html=True)
     if answer:

@@ -277,3 +277,17 @@ def test_the_start_keeps_every_event_of_the_example_in_one_block(
     assert "22 rows" in inside                       # H1's events, all of them
     assert inside.count("<tr>") == 22 + 1            # and the header
     assert any("flight_events" in c.value for c in block[0].code)
+
+
+def test_every_track_chart_notes_its_source_and_the_events_theirs(
+        explorer_cache):
+    """One small note under each chart that draws the track: the map and
+    the height on Start; the map, the height and each close-up on Flight."""
+    from opdi_explorer import ui
+
+    for step, charts_with_track in (("start", 2), ("flight", 3)):
+        at = run_step(step)
+        notes = [c for c in at.caption if c.value == ui.TRACK_NOTE]
+        assert len(notes) >= charts_with_track
+        assert "ADS-B reports only" in ui.TRACK_NOTE
+        assert "ADS-B and ADS-C" in ui.TRACK_NOTE
