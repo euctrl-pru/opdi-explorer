@@ -13,12 +13,37 @@ def _when(value) -> str:
     return "–" if pd.isna(value) else f"{pd.Timestamp(value):%H:%M:%S}"
 
 
+def _drawn(day, f, events) -> None:
+    """The example on its track and in height, with its events on both."""
+    track = cache.load_track(config.CACHE_DIR, day, f["flight_id"])
+    st.markdown(
+        f"Drawn on its track, all {len(events)} events fall into place: "
+        "on the ground at each end, the climb, the cruise and the descent. "
+        "Hover a dot for what the event measured.")
+    if track is None:
+        st.info("No track was saved for this flight: the events alone are "
+                "drawn, joined in time order, which is not the path flown.")
+    left, right = st.columns([3, 2])
+    with left:
+        st.plotly_chart(charts.flight_map(track, events, height=440,
+                                          width=700),
+                        width="stretch", key="example_map")
+    with right:
+        st.plotly_chart(charts.flight_profile(track, events),
+                        width="stretch", key="example_profile")
+    st.caption(
+        "Why this flight: of the day's flights whose off-block, take-off, "
+        "landing and in-block times are each found once and in order, after "
+        "it was first seen and before it was last seen, it is the one with "
+        "the most kinds of event.")
+
+
 def render() -> None:
     day = ui.header(
         "start",
         "The Open Performance Data Initiative (OPDI) turns the aircraft "
         "position reports received by the OpenSky Network into two tables "
-        "anyone can download: a <b>flight list</b> and a table of "
+        "researchers and enthusiasts can download: a <b>flight list</b> and a table of "
         "<b>flight events</b>. This tour shows what is in each, what every "
         "event means, and what you can work out from them.")
 
@@ -61,9 +86,11 @@ def render() -> None:
         st.markdown(
             f"In the flight list, **{str(f['flt_id']).strip()}** is one row: "
             f"a {f['typecode']} of {f['icao_operator']} from "
-            f"**{f['adep']}** to **{f['ades']}**, off the runway at "
-            f"{_when(f['atot'])} and landed at {_when(f['aldt'])} (UTC). "
-            f"Its `flight_id` is `{f['flight_id']}`.")
+            f"**{f['adep']}** to **{f['ades']}**. It left its stand at "
+            f"{_when(f['aobt'])}, was off the runway at {_when(f['atot'])}, "
+            f"landed at {_when(f['aldt'])} and was parked at "
+            f"{_when(f['aibt'])} (UTC). Its `flight_id` is "
+            f"`{f['flight_id']}`.")
         ev = ui.ask("flight_events", day, f["flight_id"])
         st.markdown(
             f"In the flight events table the same `flight_id` has "
@@ -77,6 +104,7 @@ def render() -> None:
             ["time (UTC)", "type", "what it means", "altitude (ft)"],
             ["k", "k", "", "k"])
         ui.query(ev, "Show the query for this flight's events")
+        _drawn(day, f, ev.frame)
 
     st.subheader("The days of this release")
     trend = ui.ask("days_trend")

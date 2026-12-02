@@ -6,7 +6,7 @@ import pandas as pd
 import pytest
 
 from opdi_explorer import config, read
-from opdi_explorer import charts, data, style
+from opdi_explorer import charts, data, details, style
 from opdi_explorer.steps import flight
 
 from .conftest import DAY
@@ -41,14 +41,14 @@ def test_rows_with_no_group_are_drawn_and_named():
                                    "ATOT"])
 def test_any_info_can_be_put_into_words(info, type_):
     assert isinstance(
-        flight._measures(pd.Series({"type": type_, "info": info})), str)
+        details.measures(pd.Series({"type": type_, "info": info})), str)
 
 
 def test_holding_measures_still_read(explorer_release):
     e = pd.Series({"type": "holding-end",
                    "info": '{"pattern": "racetrack", "circuits": 2.0, '
                            '"duration_s": 600, "distance_nm": 30.0}'})
-    assert flight._measures(e) == "racetrack, 2.0 circuits, 10 minutes, 30.0 NM"
+    assert details.measures(e) == "racetrack, 2.0 circuits, 10 minutes, 30.0 NM"
 
 
 # 4 -- one failed look for the airports table stuck until restart -----------

@@ -67,7 +67,8 @@ def save(root: Path, name: str, args, kwargs, result: Result) -> None:
     where = Path(root) / folder(args)
     where.mkdir(parents=True, exist_ok=True)
     k = key(name, args, kwargs)
-    result.frame.to_parquet(where / f"{k}.parquet", index=False)
+    result.frame.to_parquet(where / f"{k}.parquet", index=False,
+                            compression="zstd")
     sql_file = _sql_file(root, args)
     entries = _read_json(sql_file)
     entries[k] = {"name": name,
@@ -76,6 +77,23 @@ def save(root: Path, name: str, args, kwargs, result: Result) -> None:
                   "sql": result.sql}
     sql_file.write_text(json.dumps(entries, indent=1, ensure_ascii=False),
                         encoding="utf-8")
+
+
+def forget(root: Path, name: str, args, kwargs) -> None:
+    """Remove one saved answer; nothing happens when it is not saved."""
+    k = key(name, args, kwargs)
+    (Path(root) / folder(args) / f"{k}.parquet").unlink(missing_ok=True)
+    sql_file = _sql_file(root, args)
+    entries = _read_json(sql_file)
+    if entries.pop(k, None) is not None:
+        sql_file.write_text(json.dumps(entries, indent=1, ensure_ascii=False),
+                            encoding="utf-8")
+
+
+def saved(root: Path, day: dt.date, name: str) -> list:
+    """The arguments after the day of every saved *name* answer of *day*."""
+    entries = _read_json(Path(root) / f"{day:%Y-%m-%d}" / "sql.json")
+    return [e["args"][1:] for e in entries.values() if e["name"] == name]
 
 
 def load(root: Path, name: str, args, kwargs) -> Result:
@@ -95,7 +113,7 @@ def save_track(root: Path, day: dt.date, flight_id: str,
                frame: pd.DataFrame) -> None:
     path = _track_path(root, day, flight_id)
     path.parent.mkdir(parents=True, exist_ok=True)
-    frame.to_parquet(path, index=False)
+    frame.to_parquet(path, index=False, compression="zstd")
 
 
 def load_track(root: Path, day: dt.date,

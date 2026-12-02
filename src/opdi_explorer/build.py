@@ -92,6 +92,28 @@ def _retry(read: Callable, log: Callable):
             _sleep(wait)
 
 
+def _save_track(root: Path, when: dt.date, row, log: Callable) -> None:
+    """Fetch and save the track of the flight in *row*, unless it is saved
+    already or there is no track store."""
+    fid = str(row["flight_id"])
+    if not config.TRACKS or cache._track_path(root, when, fid).exists():
+        return
+    try:
+        cache.save_track(root, when, fid, tracks.thin(tracks.fetch(
+            row["icao24"], row["first_seen"], row["last_seen"])))
+    except tracks.TrackUnavailable as reason:
+        log(f"  no track for {fid}: {reason}")
+
+
+def _example_ids(root: Path, when: dt.date) -> set:
+    """The day's example flight, as a set: empty when it has none saved."""
+    try:
+        frame = cache.load(root, "example_flight", (when,), {}).frame
+    except cache.Missing:
+        return set()
+    return {str(f) for f in frame["flight_id"]}
+
+
 def day(root: Path, when: dt.date, log: Callable) -> int:
     """Save one day's answers under *root*; returns how many."""
     saved = 0
@@ -127,6 +149,7 @@ def day(root: Path, when: dt.date, log: Callable) -> int:
     example = answers["example_flight"].frame
     if not example.empty:
         ask("flight_events", str(example.iloc[0]["flight_id"]))
+        _save_track(root, when, example.iloc[0], log)
 
     saved += pick_flights(root, when, log)
     return saved
@@ -169,18 +192,103 @@ def pick_flights(root: Path, when: dt.date, log: Callable) -> int:
             except cache.Missing:
                 ask("flight_events", fid)
                 saved += 1
-            if config.TRACKS and not cache._track_path(root, when,
-                                                       fid).exists():
-                try:
-                    cache.save_track(root, when, fid, tracks.thin(tracks.fetch(
-                        row["icao24"], row["first_seen"], row["last_seen"])))
-                except tracks.TrackUnavailable as reason:
-                    log(f"  no track for {fid}: {reason}")
-    wanted = {cache._track_path(root, when, fid) for fid in done}
+            _save_track(root, when, row, log)
+    _prune(root, when)
+    return saved
+
+
+def _shown_ids(root: Path, when: dt.date) -> set:
+    """The flights the app can open on *when*: the showcase and the example."""
+    ids = _example_ids(root, when)
+    for category in data.SHOWCASE:
+        try:
+            frame = cache.load(root, "showcase", (when, category), {}).frame
+        except cache.Missing:
+            continue
+        ids |= {str(f) for f in frame["flight_id"]}
+    return ids
+
+
+def _prune(root: Path, when: dt.date) -> None:
+    """Remove the events and tracks of flights the app no longer opens."""
+    keep = _shown_ids(root, when)
+    for (fid,) in cache.saved(root, when, "flight_events"):
+        if fid not in keep:
+            cache.forget(root, "flight_events", (when, fid), {})
+    wanted = {cache._track_path(root, when, fid) for fid in keep}
     for path in (Path(root) / f"{when:%Y-%m-%d}" / "tracks").glob("*.parquet"):
         if path not in wanted:
             path.unlink()
-    return saved
+
+
+#: Answers `refresh` can ask again. Not those other answers are asked from
+#: (the event types of the day, the airports a picker offers): refreshing
+#: one of them would leave the answers built on the old one.
+REFRESHABLE = ((set(PER_DAY) - {"type_counts", "runway_airports"})
+               | {"where", "by_hour", "sample_row"})
+
+
+def refresh(out: Path, names, log: Callable = print) -> dict:
+    """Ask the *names* answers again, for every day of the cache at *out*,
+    leaving the rest as they are; returns the new manifest.
+
+    For when a query changed and the whole cache need not be rebuilt. Done
+    on a copy (`<out>.tmp`) that is swapped in at the end, like `run`. A new
+    example flight comes with its events and track, and the old one's go.
+    """
+    names = list(names)
+    unknown = sorted(set(names) - REFRESHABLE)
+    if unknown:
+        raise ValueError(f"cannot refresh {unknown}; can refresh "
+                         f"{sorted(REFRESHABLE)}")
+    out = Path(out)
+    manifest = cache.manifest(out)
+    if not manifest:
+        raise RuntimeError(f"No cache at {out} to refresh.")
+    tmp = out.with_name(out.name + ".tmp")
+    shutil.rmtree(tmp, ignore_errors=True)
+    shutil.copytree(out, tmp)
+    try:
+        for when in [dt.date.fromisoformat(d) for d in manifest["days"]]:
+            started = time.time()
+
+            def ask(name, *args):
+                result = _retry(
+                    lambda: getattr(data, name)(when, *args), log)
+                cache.save(tmp, name, (when,) + args, {}, result)
+                return result
+
+            types = [str(t) for t in cache.load(
+                tmp, "type_counts", (when,), {}).frame["type"]]
+            for name in names:
+                if name in PER_DAY:
+                    ask(name)
+                else:
+                    for t in types:
+                        ask(name, t)
+            if "example_flight" in names:
+                example = cache.load(tmp, "example_flight", (when,), {}).frame
+                if not example.empty:
+                    ask("flight_events", str(example.iloc[0]["flight_id"]))
+                    _save_track(tmp, when, example.iloc[0], log)
+                _prune(tmp, when)
+            log(f"{when}: {', '.join(names)} asked again, "
+                f"{time.time() - started:.0f} s")
+        manifest["answers"] = sum(
+            len(json.loads(f.read_text())) for f in tmp.glob("*/sql.json"))
+        manifest["tracks"] = sum(1 for _ in tmp.rglob("tracks/*.parquet"))
+        manifest["refreshed_at"] = dt.datetime.now(dt.timezone.utc).isoformat(
+            timespec="seconds")
+        cache.write_manifest(tmp, manifest)
+    except BaseException:
+        log(f"The refresh stopped; {out} is as it was.")
+        shutil.rmtree(tmp, ignore_errors=True)
+        raise
+    shutil.rmtree(out)
+    tmp.rename(out)
+    log(f"Total: {manifest['answers']} answers, {manifest['tracks']} tracks, "
+        f"{_size(out) / 1e6:.1f} MB in {out}")
+    return manifest
 
 
 def _size(path: Path) -> int:

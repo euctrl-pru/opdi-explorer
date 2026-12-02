@@ -3,6 +3,7 @@
 Run on a machine that has the release's key; the app itself then needs none:
 
     python scripts/build_cache.py [--out cache] [--resume [--reselect]]
+    python scripts/build_cache.py --refresh where,example_flight
 
 The release settings (`OPDI_EXPLORER_RELEASE`, `OPDI_S3_ENDPOINT`, the key,
 optionally `OPDI_TRACKS` for tracks) come from the environment, or from
@@ -37,6 +38,9 @@ def main() -> None:
     parser.add_argument("--reselect", action="store_true",
                         help="With --resume: pick the kept days' showcase "
                              "flights again under the current rule.")
+    parser.add_argument("--refresh", metavar="NAMES",
+                        help="Ask only these answers again (comma-separated), "
+                             "in the existing cache, for every day it holds.")
     options = parser.parse_args()
     out = options.out
 
@@ -48,8 +52,12 @@ def main() -> None:
         sys.exit("Set OPDI_EXPLORER_RELEASE (see .streamlit/secrets.toml.example).")
     if not config.TRACKS:
         print("OPDI_TRACKS is not set: flights are saved without tracks.")
-    build.run(out, log=lambda line: print(line, flush=True),
-              resume=options.resume, reselect=options.reselect)
+    log = lambda line: print(line, flush=True)
+    if options.refresh:
+        build.refresh(out, [n.strip() for n in options.refresh.split(",")
+                            if n.strip()], log=log)
+        return
+    build.run(out, log=log, resume=options.resume, reselect=options.reselect)
 
 
 if __name__ == "__main__":

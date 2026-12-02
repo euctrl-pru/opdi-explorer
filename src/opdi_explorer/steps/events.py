@@ -5,7 +5,7 @@ import json
 import pandas as pd
 import streamlit as st
 
-from opdi_explorer import catalogue, charts, style, ui
+from opdi_explorer import catalogue, charts, data, style, ui
 
 #: Event columns every row has, whatever its type.
 _COMMON = [
@@ -280,7 +280,8 @@ def render() -> None:
         ui.chart(charts.point_map(where.frame, colour=style.colour_of(type_),
                                   name=type_), where, "where",
                  f"{len(where.frame):,} positions"
-                 + (" (a sample)" if len(where.frame) >= 20000 else "") + ".")
+                 + (" (a sample)" if len(where.frame) >= data.WHERE_SAMPLE
+                    else "") + ".")
     with right:
         st.subheader("When it happens")
         when = ui.ask("by_hour", day, type_)

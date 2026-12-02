@@ -1,12 +1,11 @@
 """Step 4 -- one flight: its track from OpenSky, with its events on it."""
 
-import json
-
 import pandas as pd
 import streamlit as st
 
 from opdi_explorer import config
 from opdi_explorer import build, cache, catalogue, charts, data, style, ui
+from opdi_explorer.details import info as _info, measures as _measures, num as _num
 
 #: Minutes of track shown either side of a holding, go-around or leg.
 _MARGIN_MIN = 6
@@ -35,28 +34,6 @@ def _name(f) -> str:
     """What to call a flight: its call sign, or its address when it has none
     (not every aircraft broadcasts one)."""
     return _text(f.get("flt_id")) or _text(f.get("icao24")) or "this flight"
-
-
-def _info(event) -> dict:
-    """`info` as a dict; empty when it is anything else.
-
-    `info` is JSON text in principle. Empty text, text that is not JSON, and
-    JSON that is not an object (a list, a number, `null`) all mean the same
-    to this page: no details.
-    """
-    try:
-        parsed = json.loads(event["info"]) if event["info"] else {}
-    except (TypeError, ValueError):
-        return {}
-    return parsed if isinstance(parsed, dict) else {}
-
-
-def _num(value, default: float = 0.0) -> float:
-    """A JSON number as a float; a missing or `null` one is the default."""
-    try:
-        return float(value)
-    except (TypeError, ValueError):
-        return default
 
 
 def _label(f) -> str:
@@ -96,37 +73,6 @@ def _sentence(f) -> str:
     seen = (f"first seen {pd.Timestamp(f['first_seen']):%d %b %H:%M}, last "
             f"seen {pd.Timestamp(f['last_seen']):%d %b %H:%M} UTC")
     return " ".join(parts) + ", " + seen + "."
-
-
-def _measures(event) -> str:
-    """The measurements an event carries, in words."""
-    info = _info(event)
-    t = event["type"]
-    if t == "holding-end":
-        return (f"{info.get('pattern', 'holding')}, "
-                f"{info.get('circuits', '?')} circuits, "
-                f"{_num(info.get('duration_s')) / 60:.0f} minutes, "
-                f"{info.get('distance_nm', '?')} NM")
-    if t == "go-around":
-        return (f"lowest {info.get('low_height_ft', '?')} ft above the "
-                f"airport, then up to {info.get('recovery_roc_ft_min', '?')} "
-                "ft/min")
-    if t == "pms-leg-exit":
-        return (f"{info.get('distance_nm', '?')} NM along the leg in "
-                f"{_num(info.get('duration_s')):.0f} s, merge point "
-                f"{info.get('merge_point', '?')}")
-    if t == "runway-crossing-entry":
-        return f"crossing runway {info.get('runway', '?')}"
-    if t in ("entry-deicing_pad", "exit-deicing_pad"):
-        return f"{_num(info.get('opdi_time_in_use_s')) / 60:.0f} minutes on the pad"
-    if t == "xing-fir":
-        return f"{info.get('fir_from', '?')} to {info.get('fir_to', '?')}"
-    labels = {"runway": "runway", "stand": "stand", "osm_ref": "area",
-              "level_ft": "level (ft)"}
-    for key, label in labels.items():
-        if key in info:
-            return f"{label} {info[key]}"
-    return ""
 
 
 #: Event types that get a close-up, with its title and the minutes of track

@@ -32,7 +32,8 @@ def test_info_that_is_not_json_is_no_details_not_an_error(explorer_release):
 
 def test_where_and_when(explorer_release):
     w = data.where(DAY, "go-around").frame
-    assert len(w) == 3 and list(w.columns) == ["lat", "lon"]
+    assert len(w) == 3
+    assert list(w.columns) == ["lat", "lon"] + list(data.EVENT_HOVER_COLUMNS)
     h = data.by_hour(DAY, "go-around").frame
     assert h["events"].sum() == 3
 

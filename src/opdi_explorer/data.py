@@ -178,17 +178,100 @@ def days_trend() -> Result:
         "FROM read_parquet('catalogue.parquet')\nORDER BY day")
 
 
+#: The events that mark a flight's milestones, each expected once: off
+#: block, take-off, landing and in block.
+_MILESTONES = ("AOBT", "ATOT", "ALDT", "AIBT")
+
+#: De-icing happens between leaving the stand and taking off; a de-icing
+#: pad "entered" on the stand is a stand drawn over a pad on the map.
+_DEICING = ("entry-deicing_pad", "exit-deicing_pad")
+
+#: Seconds on a de-icing pad that make a stop there; fewer is taxiing across.
+_MIN_DEICING_S = 120
+
+#: Events of the approach, which come before the landing.
+_BEFORE_LANDING = ("xing-runway-threshold", "go-around")
+
+#: Seconds an event milestone may differ from the flight list's own time.
+_MILESTONE_SLACK_S = 60
+
+
 def example_flight(day) -> Result:
-    """One complete flight, to show what a row is."""
-    return run("""
-        SELECT *
-        FROM {flight_list}
-        WHERE adep IS NOT NULL AND ades IS NOT NULL AND adep <> ades
-          AND atot IS NOT NULL AND aldt IS NOT NULL
-          AND icao_operator IS NOT NULL AND typecode IS NOT NULL
-        ORDER BY flight_id
+    """The flight that shows the most, with milestones that all make sense.
+
+    Of the flights whose four block and runway times are all known and in
+    order inside the track -- first seen, off block, take-off, landing, in
+    block, last seen, so a take-off is never the first sighting -- with each
+    milestone an event found once, at the flight list's time, and the line-up,
+    top of climb, top of descent and runway exit (where found) in their
+    places, de-icing between off block and take-off, and the approach before
+    the landing: the one with the most kinds of event.
+    """
+    def at(t: str, how: str = "min") -> str:
+        return f"{how}(event_time) FILTER (WHERE type = '{t}')"
+
+    def among(types, how: str = "min") -> str:
+        listed = ", ".join(f"'{t}'" for t in types)
+        return f"{how}(event_time) FILTER (WHERE type IN ({listed}))"
+
+    def once(t: str) -> str:
+        return f"count(*) FILTER (WHERE type = '{t}') = 1"
+
+    def agrees(t: str, column: str) -> str:
+        return (f"abs(date_diff('second', c.{t.lower()}, f.{column})) "
+                f"<= {_MILESTONE_SLACK_S}")
+
+    return run(f"""
+        WITH c AS (
+            SELECT flight_id,
+                   count(DISTINCT type) AS kinds, count(*) AS events,
+                   {' AND '.join(once(t) for t in _MILESTONES)} AS once_each,
+                   count(*) FILTER (WHERE type = 'top-of-climb') <= 1
+                   AND count(*) FILTER (WHERE type = 'top-of-descent') <= 1
+                       AS one_top_each,
+                   {at('AOBT')} AS aobt, {at('ATOT')} AS atot,
+                   {at('ALDT')} AS aldt, {at('AIBT')} AS aibt,
+                   {at('line-up', 'max')} AS line_up,
+                   {at('take-off-roll', 'max')} AS roll,
+                   {at('top-of-climb')} AS toc, {at('top-of-descent')} AS tod,
+                   {at('runway-vacated')} AS vacated,
+                   {among(_DEICING)} AS deiced_from,
+                   {among(_DEICING, 'max')} AS deiced_to,
+                   min(TRY_CAST({J('opdi_time_in_use_s')} AS DOUBLE))
+                       FILTER (WHERE type IN ({', '.join(f"'{t}'" for t in _DEICING)}))
+                       AS deiced_s,
+                   {among(_BEFORE_LANDING)} AS approach_from,
+                   {among(_BEFORE_LANDING, 'max')} AS approach_to,
+                   min(event_time) AS first_event,
+                   max(event_time) AS last_event
+            FROM {{flight_events}}
+            GROUP BY flight_id
+        )
+        SELECT f.*, c.kinds, c.events
+        FROM {{flight_list}} f
+        JOIN c USING (flight_id)
+        WHERE {_AIRLINE} AND f.typecode IS NOT NULL
+          AND {_TIMED}
+          AND f.first_seen < f.aobt AND f.aibt < f.last_seen
+          AND c.once_each AND c.one_top_each
+          AND {agrees('AOBT', 'aobt')} AND {agrees('ATOT', 'atot')}
+          AND {agrees('ALDT', 'aldt')} AND {agrees('AIBT', 'aibt')}
+          AND c.first_event >= f.first_seen AND c.last_event <= f.last_seen
+          AND coalesce(c.line_up < c.atot AND c.line_up > c.aobt, TRUE)
+          AND coalesce(c.roll < c.atot AND c.roll > c.aobt, TRUE)
+          AND coalesce(c.toc > c.atot AND c.toc < c.aldt, TRUE)
+          AND coalesce(c.tod > c.atot AND c.tod < c.aldt, TRUE)
+          AND coalesce(c.toc < c.tod, TRUE)
+          AND coalesce(c.vacated > c.aldt AND c.vacated < c.aibt, TRUE)
+          AND coalesce(c.deiced_from > c.aobt AND c.deiced_to < c.atot
+                       AND c.deiced_s >= {_MIN_DEICING_S}, TRUE)
+          AND coalesce(c.approach_from > c.atot
+                       AND c.approach_to < c.aldt, TRUE)
+          AND date_diff('minute', f.first_seen, f.last_seen)
+              < {{max_hours}} * 60
+        ORDER BY c.kinds DESC, c.events, f.flight_id
         LIMIT 1
-        """, day)
+        """, day, max_hours=MAX_FLIGHT_HOURS)
 
 
 def airports_by_departures(day) -> Result:
@@ -331,22 +414,29 @@ def sample_row(day, type_: str) -> Result:
         """, day, type=type_)
 
 
-def where(day, type_: str, n: int = 20000) -> Result:
+#: Events drawn per type on the "where it happens" map, and track ends on
+#: the track-limits map. Each point carries its hover text, so more would
+#: make the page slow to open without showing a different picture.
+WHERE_SAMPLE = 5000
+TRACK_LIMITS_SAMPLE = 10000
+
+
+def where(day, type_: str, n: int = WHERE_SAMPLE) -> Result:
     """Where events of *type_* happen: a sample of their positions.
 
     Sampled from the events of that type, in a subquery. A `USING SAMPLE` on
     the scan itself samples the file *before* the filter: asked for 20,000
     taxiway entries out of six million events, it returned 1,714.
     """
-    return run("""
-        SELECT lat, lon
+    return run(f"""
+        SELECT *
         FROM (
-            SELECT latitude AS lat, longitude AS lon
-            FROM {flight_events}
-            WHERE type = {type}
+            SELECT latitude AS lat, longitude AS lon, {_HOVER}
+            FROM {{flight_events}}
+            WHERE type = {{type}}
               AND latitude IS NOT NULL AND longitude IS NOT NULL
         )
-        USING SAMPLE reservoir({n} ROWS) REPEATABLE (42)
+        USING SAMPLE reservoir({{n}} ROWS) REPEATABLE (42)
         """, day, type=type_, n=n)
 
 
@@ -551,11 +641,21 @@ def arrival_bearings(day, airport: str) -> Result:
         """, day, airport=airport)
 
 
+#: The columns of an event row its hover needs (see `details.hover`): what
+#: it is, when, how high and how far into the flight, what it measured, and
+#: which flight it was.
+EVENT_HOVER_COLUMNS = ("type", "event_time", "altitude_ft",
+                       "distance_flown_nm", "time_passed_s", "info",
+                       "flt_id", "adep", "ades")
+_HOVER = ("type, event_time, altitude_ft, distance_flown_nm, time_passed_s, "
+          "info, trim(flt_id) AS flt_id, adep, ades")
+
+
 def holding_stats(day) -> Result:
     """Every holding of the day, with its measurements."""
     return run(f"""
         SELECT flight_id, ades AS airport,
-               holding_duration_s AS duration_s,
+               holding_duration_s AS duration_s, {_HOVER},
                holding_circuits AS circuits,
                holding_distance_nm AS distance_nm,
                {J('pattern')} AS pattern, {J('context')} AS context,
@@ -600,7 +700,7 @@ def pms_leg_vs_direct(day) -> Result:
                {J('merge_point')} AS merge_point,
                pms_leg_distance_nm AS leg_nm,
                pms_direct_to_distance_nm AS direct_nm,
-               pms_leg_time_s AS leg_s
+               pms_leg_time_s AS leg_s, {_HOVER}
         FROM {{flight_events}}
         WHERE type = 'pms-leg-exit'
         ORDER BY airport, flight_id
@@ -626,19 +726,19 @@ def fir_boundaries(day, n: int = 25) -> Result:
         """, day, n=n)
 
 
-def track_limits(day, n: int = 20000) -> Result:
+def track_limits(day, n: int = TRACK_LIMITS_SAMPLE) -> Result:
     """Where tracks begin and end: a picture of what the receivers see."""
-    return run("""
-        SELECT lat, lon, which
+    return run(f"""
+        SELECT *
         FROM (
             SELECT latitude AS lat, longitude AS lon,
                    CASE type WHEN 'first_seen' THEN 'first seen'
-                             ELSE 'last seen' END AS which
-            FROM {flight_events}
+                             ELSE 'last seen' END AS which, {_HOVER}
+            FROM {{flight_events}}
             WHERE type IN ('first_seen', 'last_seen')
               AND latitude IS NOT NULL AND longitude IS NOT NULL
         )
-        USING SAMPLE reservoir({n} ROWS) REPEATABLE (42)
+        USING SAMPLE reservoir({{n}} ROWS) REPEATABLE (42)
         """, day, n=n)
 
 

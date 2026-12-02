@@ -247,3 +247,21 @@ def test_the_flight_list_step_no_longer_asks_how_each_end_is_found(
     at = run_step("flight_list")
     assert "each end of a flight" not in all_text(at)
     assert "airport_sources" not in build.PER_DAY
+
+
+def test_the_start_is_for_researchers_and_enthusiasts(explorer_cache):
+    text = all_text(run_step("start"))
+    assert "researchers and enthusiasts can download" in text
+    assert "anyone" not in text
+
+
+def test_the_start_draws_the_example_on_a_map_and_in_height(explorer_cache):
+    """The day's example (H1) on its track, and its altitude over time, both
+    with the events on them."""
+    at = run_step("start")
+    assert not at.exception, [e.value for e in at.exception]
+    charts = at.get("plotly_chart")
+    assert len(charts) >= 3            # map, height, and the days of the release
+    text = all_text(at)
+    assert "DLH900" in text
+    assert not any("events alone" in i.value for i in at.info)

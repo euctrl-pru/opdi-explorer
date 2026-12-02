@@ -171,18 +171,18 @@ def test_a_kept_day_can_have_its_flights_picked_again(
     out = tmp_path / "cache"
     _built_then_failed(out, monkeypatch)
     tmp = out.with_name("cache.tmp")
-    before = set(cache.load(tmp, "showcase", (DAY, "Holding pattern"),
+    before = set(cache.load(tmp, "showcase", (DAY, "Go-around"),
                             {}).frame["flight_id"])
-    assert "H1" in before
-    gone = cache._track_path(tmp, DAY, "H1")
+    assert "G1" in before
+    gone = cache._track_path(tmp, DAY, "G1")
     assert gone.exists()
 
-    # H1 no longer qualifies: it lost its in-block time.
+    # G1 no longer qualifies: it lost its in-block time.
     import pandas as pd
     path = (explorer_release / "published" / "flight_list"
             / "flight_list_20260428.parquet")
     fl = pd.read_parquet(path)
-    fl.loc[fl["flight_id"] == "H1", "aibt"] = pd.NaT
+    fl.loc[fl["flight_id"] == "G1", "aibt"] = pd.NaT
     fl.to_parquet(path)
 
     days_built, fetched = [], []
@@ -196,9 +196,104 @@ def test_a_kept_day_can_have_its_flights_picked_again(
     assert days_built == []                          # the day was kept
     picked = {f for c in data.SHOWCASE for f in
               cache.load(out, "showcase", (DAY, c), {}).frame["flight_id"]}
-    assert "H1" not in picked and picked
-    assert not cache._track_path(out, DAY, "H1").exists()
+    assert "G1" not in picked and picked
+    assert not cache._track_path(out, DAY, "G1").exists()
     assert fetched == []                 # the rest were saved already
     for fid in picked:
         assert cache.load_track(out, DAY, fid) is not None
-    assert cache.manifest(out)["tracks"] == len(picked)
+    example = set(cache.load(out, "example_flight", (DAY,),
+                             {}).frame["flight_id"])
+    assert cache.manifest(out)["tracks"] == len(picked | example)
+
+
+def test_the_example_flight_has_its_events_and_track(
+        explorer_release, state_vectors, tmp_path):
+    out = tmp_path / "cache"
+    build.run(out, log=lambda *_: None)
+    example = cache.load(out, "example_flight", (DAY,), {}).frame
+    fid = example.iloc[0]["flight_id"]
+    cache.load(out, "flight_events", (DAY, fid), {})
+    assert cache.load_track(out, DAY, fid) is not None
+
+
+def test_picking_the_flights_again_keeps_the_example_track(
+        explorer_release, state_vectors, tmp_path, monkeypatch):
+    from opdi_explorer import data
+
+    out = tmp_path / "cache"
+    _built_then_failed(out, monkeypatch)
+    tmp = out.with_name("cache.tmp")
+    # No showcase flight at all: only the example's track is left.
+    import pandas as pd
+
+    none = pd.DataFrame(columns=["flight_id", "icao24", "first_seen",
+                                 "last_seen"])
+    monkeypatch.setattr(data, "showcase",
+                        lambda *a, **k: data.Result(none, ""))
+    build.pick_flights(tmp, DAY, lambda *_: None)
+    fid = cache.load(tmp, "example_flight", (DAY,), {}).frame.iloc[0]["flight_id"]
+    assert cache._track_path(tmp, DAY, fid).exists()
+
+
+def _flight_events_saved(out):
+    import json
+
+    entries = json.loads((out / f"{DAY:%Y-%m-%d}" / "sql.json").read_text())
+    return {e["args"][1] for e in entries.values()
+            if e["name"] == "flight_events"}
+
+
+def test_named_answers_can_be_refreshed_in_place(
+        explorer_release, state_vectors, tmp_path, monkeypatch):
+    import json
+
+    import pandas as pd
+
+    from opdi_explorer import data
+
+    out = tmp_path / "cache"
+    build.run(out, log=lambda *_: None)
+    before = cache.load(out, "day_numbers", (DAY,), {}).frame
+    marker = pd.DataFrame({"lat": [1.0], "lon": [2.0]})
+    monkeypatch.setattr(data, "where",
+                        lambda day, t, n=0: data.Result(marker, "new"))
+    build.refresh(out, ["where"], log=lambda *_: None)
+
+    assert cache.load(out, "where", (DAY, "go-around"), {}).sql == "new"
+    assert cache.load(out, "day_numbers", (DAY,), {}).frame.equals(before)
+    entries = json.loads((out / f"{DAY:%Y-%m-%d}" / "sql.json").read_text())
+    everything = len(entries) + 1                    # and the trend
+    assert cache.manifest(out)["answers"] == everything
+    assert not out.with_name("cache.tmp").exists()
+
+
+def test_a_refreshed_example_brings_its_events_and_track_and_drops_the_old(
+        explorer_release, state_vectors, tmp_path, monkeypatch):
+    from opdi_explorer import data
+
+    out = tmp_path / "cache"
+    build.run(out, log=lambda *_: None)
+    assert "H1" in _flight_events_saved(out)
+    # X1 is in no showcase category: as the old example, its events go.
+    monkeypatch.setattr(data, "example_flight", lambda day: data.run(
+        "SELECT * FROM {flight_list} WHERE flight_id = 'X1'", day))
+    build.refresh(out, ["example_flight"], log=lambda *_: None)
+    assert "X1" in _flight_events_saved(out)
+
+    monkeypatch.setattr(data, "example_flight", lambda day: data.run(
+        "SELECT * FROM {flight_list} WHERE flight_id = 'G1'", day))
+    build.refresh(out, ["example_flight"], log=lambda *_: None)
+    saved = _flight_events_saved(out)
+    assert "G1" in saved and "X1" not in saved
+    assert "H1" in saved                          # still a showcase flight
+    assert cache.load_track(out, DAY, "G1") is not None
+    assert cache.manifest(out)["tracks"] == sum(
+        1 for _ in out.rglob("tracks/*.parquet"))
+
+
+def test_refreshing_an_unknown_answer_is_refused(explorer_release,
+                                                 state_vectors, tmp_path):
+    out = tmp_path / "cache"
+    build.run(out, log=lambda *_: None)
+    with pytest.raises(ValueError):
+        build.refresh(out, ["no_such_answer"], log=lambda *_: None)

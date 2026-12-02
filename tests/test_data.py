@@ -1,6 +1,7 @@
 """The data layer and what the flight list answers by itself."""
 
 import pandas as pd
+import pytest
 
 from opdi_explorer import data
 
@@ -50,6 +51,61 @@ def test_the_example_flight_is_a_complete_one(explorer_release):
     assert f["adep"] and f["ades"] and pd.notna(f["atot"]) and pd.notna(f["aldt"])
 
 
+def test_the_example_is_the_flight_whose_milestones_all_make_sense(
+        explorer_release):
+    """H1 is the one flight with all four block and runway times, each found
+    once, in order, inside the track; G1 has more kinds of event than some,
+    but no off-block or in-block event."""
+    f = data.example_flight(DAY).frame
+    assert list(f["flight_id"]) == ["H1"]
+    assert f.iloc[0]["kinds"] == 17
+
+
+def _edit(root, table, flight, **changes):
+    path = (root / "published" / table / f"{table}_20260428.parquet")
+    frame = pd.read_parquet(path)
+    for column, (match, value) in changes.items():
+        rows = frame["flight_id"] == flight
+        if match is not None:
+            rows &= frame["type"] == match
+        frame.loc[rows, column] = value
+    frame.to_parquet(path)
+
+
+_FIRST = pd.Timestamp("2026-04-28 08:00:00")
+
+
+@pytest.mark.parametrize("table, changes", [
+    # Off the runway the moment it is first seen: no taxi was seen.
+    ("flight_list", {"atot": (None, _FIRST)}),
+    ("flight_list", {"aobt": (None, pd.NaT)}),
+    # Parked after it was last seen.
+    ("flight_list", {"aibt": (None, _FIRST + pd.Timedelta(hours=3))}),
+    # The take-off event far from the flight list's take-off time.
+    ("flight_events", {"event_time": ("ATOT", _FIRST + pd.Timedelta(minutes=40))}),
+    # Top of climb after the landing.
+    ("flight_events", {"event_time": ("top-of-climb",
+                                      _FIRST + pd.Timedelta(minutes=115))}),
+    # Line-up after the take-off.
+    ("flight_events", {"event_time": ("line-up",
+                                      _FIRST + pd.Timedelta(minutes=13))}),
+])
+def test_a_flight_whose_milestones_do_not_make_sense_is_no_example(
+        explorer_release, table, changes):
+    _edit(explorer_release, table, "H1", **changes)
+    assert "H1" not in set(data.example_flight(DAY).frame["flight_id"])
+
+
+def test_a_flight_that_takes_off_twice_is_no_example(explorer_release):
+    path = (explorer_release / "published" / "flight_events"
+            / "flight_events_20260428.parquet")
+    frame = pd.read_parquet(path)
+    again = frame[(frame["flight_id"] == "H1") & (frame["type"] == "ATOT")]
+    again = again.assign(event_id="H1-again")
+    pd.concat([frame, again]).to_parquet(path)
+    assert "H1" not in set(data.example_flight(DAY).frame["flight_id"])
+
+
 def test_airports_carry_names_and_positions(explorer_release):
     a = data.airports_by_departures(DAY).frame.set_index("airport")
     assert a.loc["EGLL", "name"] == "London Heathrow Airport"
@@ -86,3 +142,39 @@ def test_airborne_time_is_take_off_to_landing(explorer_release):
     # L1: 8 h seen, 12 min to take-off, landed 8 min before the end.
     assert t.loc["B77W", "median"] == 8 * 60 - 20
     assert t.loc["A320", "flights"] == 2
+
+
+@pytest.mark.parametrize("type_, minutes", [
+    ("entry-deicing_pad", 0),       # on the stand, before off-block
+    ("exit-deicing_pad", 13),       # after the take-off
+    ("xing-runway-threshold", 113), # after the landing
+    ("go-around", 118),             # after the landing
+])
+def test_an_event_out_of_its_place_rules_out_the_example(
+        explorer_release, type_, minutes):
+    path = (explorer_release / "published" / "flight_events"
+            / "flight_events_20260428.parquet")
+    frame = pd.read_parquet(path)
+    extra = frame[(frame["flight_id"] == "H1")
+                  & (frame["type"] == "first_seen")].assign(
+        event_id="H1-extra", type=type_,
+        event_time=_FIRST + pd.Timedelta(minutes=minutes))
+    pd.concat([frame, extra]).to_parquet(path)
+    assert "H1" not in set(data.example_flight(DAY).frame["flight_id"])
+
+
+def test_a_flight_that_only_crossed_a_de_icing_pad_is_no_example(
+        explorer_release):
+    """Seconds on the pad is taxiing across it, not de-icing."""
+    path = (explorer_release / "published" / "flight_events"
+            / "flight_events_20260428.parquet")
+    frame = pd.read_parquet(path)
+    pad = frame[(frame["flight_id"] == "H1")
+                & (frame["type"] == "first_seen")]
+    rows = [pad.assign(event_id=f"H1-pad-{t}", type=t,
+                       event_time=_FIRST + pd.Timedelta(minutes=m),
+                       info='{"osm_aeroway": "deicing_pad", '
+                            '"opdi_time_in_use_s": 15}')
+            for t, m in (("entry-deicing_pad", 5), ("exit-deicing_pad", 5))]
+    pd.concat([frame] + rows).to_parquet(path)
+    assert "H1" not in set(data.example_flight(DAY).frame["flight_id"])

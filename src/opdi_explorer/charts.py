@@ -13,7 +13,7 @@ import pandas as pd
 import plotly.graph_objects as go
 from plotly.subplots import make_subplots
 
-from opdi_explorer import catalogue, style
+from opdi_explorer import catalogue, details, style
 
 #: A day's runways at one airport beyond this many fold into "Other": six is
 #: the number of hues that can be told apart.
@@ -221,6 +221,11 @@ def _series_of(frame, by: Optional[str]):
     return [(k, frame[labels == k], _SERIES[i]) for i, k in enumerate(ranked)]
 
 
+def _is_events(frame) -> bool:
+    """Whether the rows are events, which get the full event hover."""
+    return {"type", "event_time"} <= set(frame.columns)
+
+
 def scatter_xy(frame, x: str, y: str, x_title: str, y_title: str,
                by: Optional[str] = None, diagonal: bool = False,
                hover: Optional[str] = None):
@@ -233,10 +238,15 @@ def scatter_xy(frame, x: str, y: str, x_title: str, y_title: str,
             x=part[x], y=part[y], mode="markers", name=str(name or ""),
             marker=dict(size=8, color=colour, opacity=0.7,
                         line=dict(width=1, color="white")),
-            text=part[hover].astype(str) if hover else None,
-            hovertemplate=("%{text}<br>" if hover else "")
-            + f"{x_title}: %{{x:,.1f}}<br>{y_title}: %{{y:,.1f}}"
-              "<extra></extra>"))
+            **(dict(customdata=_event_hover(part).values,
+                    hovertemplate=f"{x_title}: %{{x:,.1f}}<br>"
+                                  f"{y_title}: %{{y:,.1f}}<br>"
+                                  + _EVENT_HOVER)
+               if _is_events(part) else dict(
+                text=part[hover].astype(str) if hover else None,
+                hovertemplate=("%{text}<br>" if hover else "")
+                + f"{x_title}: %{{x:,.1f}}<br>{y_title}: %{{y:,.1f}}"
+                  "<extra></extra>"))))
     if diagonal:
         top = float(max(frame[x].max(), frame[y].max()))
         fig.add_trace(go.Scatter(
@@ -417,8 +427,10 @@ def point_map(frame, colour: str = style.ACCENT, by: Optional[str] = None,
         fig.add_trace(go.Scattermap(
             lat=part["lat"], lon=part["lon"], mode="markers", name=str(label),
             marker=dict(size=4, color=hue, opacity=0.45),
-            hovertemplate=f"{label}<br>%{{lat:.3f}}, %{{lon:.3f}}"
-                          "<extra></extra>"))
+            **(dict(customdata=_event_hover(part).values,
+                    hovertemplate=_EVENT_HOVER) if _is_events(part) else
+               dict(hovertemplate=f"{label}<br>%{{lat:.3f}}, %{{lon:.3f}}"
+                                  "<extra></extra>"))))
     # Framed on the middle 98% of the points, so a handful of far-away ones
     # do not shrink everything else to a dot.
     lat = frame["lat"].clip(frame["lat"].quantile(0.01),
@@ -434,12 +446,21 @@ def point_map(frame, colour: str = style.ACCENT, by: Optional[str] = None,
 # -- one flight -------------------------------------------------------------
 
 def _event_hover(events: pd.DataFrame) -> pd.DataFrame:
+    """Per event: its type, its time, what it measured (see
+    `details.hover`), and what the type means."""
+    shown = [details.hover(e) for e in events.to_dict("records")]
     return pd.DataFrame({
         "type": events["type"],
         "time": pd.to_datetime(events["event_time"]).dt.strftime(
             "%H:%M:%S UTC"),
+        "details": [d + "<br>" if d else "" for d in shown],
         "what": [catalogue.event(t).description for t in events["type"]],
     })
+
+
+#: The hover of an event: type and time, what it measured, what it means.
+_EVENT_HOVER = ("<b>%{customdata[0]}</b> · %{customdata[1]}<br>"
+                "%{customdata[2]}<i>%{customdata[3]}</i><extra></extra>")
 
 
 def _families(events: pd.DataFrame):
@@ -492,8 +513,7 @@ def flight_map(track, events, height: int = 520, width: int = 1000):
             marker=dict(size=13, color=style.colour_of_family(family),
                         opacity=0.95),
             customdata=_event_hover(part).values,
-            hovertemplate="<b>%{customdata[0]}</b> · %{customdata[1]}<br>"
-                          "%{customdata[2]}<extra></extra>"))
+            hovertemplate=_EVENT_HOVER))
     return _map_layout(
         fig, (spread_lat.min() + spread_lat.max()) / 2,
         (spread_lon.min() + spread_lon.max()) / 2,
@@ -538,8 +558,7 @@ def flight_profile(track, events):
                         symbol=style.FAMILY_SYMBOL.get(family, "x"),
                         line=dict(width=1.5, color="white")),
             customdata=_event_hover(part).values,
-            hovertemplate="<b>%{customdata[0]}</b> · %{customdata[1]}<br>"
-                          "%{y:,.0f} ft<br>%{customdata[2]}<extra></extra>"))
+            hovertemplate=_EVENT_HOVER))
     fig.update_yaxes(title_text="Altitude (ft)", rangemode="tozero")
     fig.update_xaxes(title_text="Time (UTC)")
     return style.apply(fig, height=400)
@@ -559,8 +578,7 @@ def event_timeline(events):
                         symbol=style.FAMILY_SYMBOL.get(family, "x"),
                         opacity=0.85, line=dict(width=1, color="white")),
             customdata=_event_hover(part).values,
-            hovertemplate="<b>%{customdata[0]}</b> · %{customdata[1]}<br>"
-                          "%{customdata[2]}<extra></extra>"))
+            hovertemplate=_EVENT_HOVER))
     fig.update_yaxes(categoryorder="array",
                      categoryarray=[f for f, _ in rows][::-1])
     fig.update_xaxes(title_text="Time (UTC)")
