@@ -143,8 +143,10 @@ def J(name: str) -> str:
     pulled `info` itself into the grouping, and two crossings of the same
     boundary came back as two rows of one.
     """
-    return (f"CASE WHEN json_valid(info) "
-            f"THEN json_extract_string(info, '$.{name}') END")
+    # `TRY_CAST` turns text that is not JSON into NULL. A `CASE WHEN
+    # json_valid(info)` guard around the parse is not enough: DuckDB 1.4
+    # parses before it tests the CASE, and fails on an empty text.
+    return f"json_extract_string(TRY_CAST(info AS JSON), '$.{name}')"
 
 
 def json_field(name: str) -> str:
@@ -242,7 +244,9 @@ def example_flight(day) -> Result:
                    {at('runway-vacated')} AS vacated,
                    {among(_DEICING)} AS deiced_from,
                    {among(_DEICING, 'max')} AS deiced_to,
-                   min(TRY_CAST({J('opdi_time_in_use_s')} AS DOUBLE))
+                   min(TRY_CAST(regexp_extract(
+                           info, '"opdi_time_in_use_s":\\s*([0-9.]+)', 1)
+                           AS DOUBLE))
                        FILTER (WHERE type IN ({', '.join(f"'{t}'" for t in _DEICING)}))
                        AS deiced_s,
                    {among(_BEFORE_LANDING)} AS approach_from,

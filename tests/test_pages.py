@@ -265,3 +265,15 @@ def test_the_start_draws_the_example_on_a_map_and_in_height(explorer_cache):
     text = all_text(at)
     assert "DLH900" in text
     assert not any("events alone" in i.value for i in at.info)
+
+
+def test_the_start_keeps_every_event_of_the_example_in_one_block(
+        explorer_cache):
+    at = run_step("start")
+    assert not at.exception, [e.value for e in at.exception]
+    block = [e for e in at.expander if e.label == "See all flight events"]
+    assert len(block) == 1
+    inside = "\n".join(str(m.value) for m in block[0].markdown)
+    assert "22 rows" in inside                       # H1's events, all of them
+    assert inside.count("<tr>") == 22 + 1            # and the header
+    assert any("flight_events" in c.value for c in block[0].code)

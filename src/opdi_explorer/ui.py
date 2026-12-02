@@ -157,7 +157,7 @@ def table(rows, headers, classes=None) -> None:
 def chart(fig, result: Optional[data.Result], key: str,
           note: Optional[str] = None) -> None:
     """A figure, an optional line on how to read it, and its query."""
-    st.plotly_chart(fig, width="stretch", key=key)
+    st.plotly_chart(fig, key=key)
     if note:
         st.caption(note)
     if result is not None:

@@ -108,4 +108,7 @@ def hover(event) -> str:
         minutes = int(num(event["time_passed_s"]) // 60)
         where.append(f"{minutes // 60}:{minutes % 60:02d} after first seen")
     lines = [_flight(event), measures(event), " · ".join(where)]
+    if event.get("placed") is True:
+        lines.append("drawn where the aircraft was at that time: the event "
+                     "has no position of its own")
     return "<br>".join(line for line in lines if line)

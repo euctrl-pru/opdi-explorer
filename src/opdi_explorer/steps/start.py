@@ -23,14 +23,10 @@ def _drawn(day, f, events) -> None:
     if track is None:
         st.info("No track was saved for this flight: the events alone are "
                 "drawn, joined in time order, which is not the path flown.")
-    left, right = st.columns([3, 2])
-    with left:
-        st.plotly_chart(charts.flight_map(track, events, height=440,
-                                          width=700),
-                        width="stretch", key="example_map")
-    with right:
-        st.plotly_chart(charts.flight_profile(track, events),
-                        width="stretch", key="example_profile")
+    st.plotly_chart(charts.flight_map(track, events, height=460,
+                                      width=1000), key="example_map")
+    st.plotly_chart(charts.flight_profile(track, events),
+                    key="example_profile")
     st.caption(
         "Why this flight: of the day's flights followed from stand to stand "
         "— off block, taxi, line-up, take-off roll, take-off, top of climb, "
@@ -93,18 +89,20 @@ def render() -> None:
             f"{_when(f['aibt'])} (UTC). Its `flight_id` is "
             f"`{f['flight_id']}`.")
         ev = ui.ask("flight_events", day, f["flight_id"])
-        st.markdown(
-            f"In the flight events table the same `flight_id` has "
-            f"**{len(ev.frame)} rows**. The first few:")
-        head = ev.frame.head(6)
-        ui.table(
-            [(_when(e["event_time"]), e["type"],
-              catalogue.event(e["type"]).description,
-              "" if pd.isna(e["altitude_ft"]) else f"{e['altitude_ft']:,.0f}")
-             for _, e in head.iterrows()],
-            ["time (UTC)", "type", "what it means", "altitude (ft)"],
-            ["k", "k", "", "k"])
-        ui.query(ev, "Show the query for this flight's events")
+        with st.expander("See all flight events"):
+            st.markdown(
+                f"In the flight events table the same `flight_id` has "
+                f"**{len(ev.frame)} rows**:")
+            ui.table(
+                [(_when(e["event_time"]), e["type"],
+                  catalogue.event(e["type"]).description,
+                  "" if pd.isna(e["altitude_ft"])
+                  else f"{e['altitude_ft']:,.0f}")
+                 for _, e in ev.frame.iterrows()],
+                ["time (UTC)", "type", "what it means", "altitude (ft)"],
+                ["k", "k", "", "k"])
+            st.markdown("The query for this flight's events:")
+            st.code(ev.sql, language="sql")
         _drawn(day, f, ev.frame)
 
     st.subheader("The days of this release")

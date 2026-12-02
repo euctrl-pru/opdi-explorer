@@ -58,8 +58,20 @@ SEQUENTIAL = [[0.0, "#e6f5f5"], [0.5, "#5cc4c4"], [1.0, "#00696b"]]
 MAP_STYLE = "carto-positron"
 
 
+#: Families that wear a colour of their own instead of their group's. Block
+#: times share the Ground group with the airport surface events, but are the
+#: milestones a flight is timed by, and must not look like one more taxiway.
+FAMILY_COLOUR: Dict[str, str] = {
+    "Block times": "#111827",
+}
+
+#: Families drawn after all others, so nothing covers them.
+ON_TOP = ("Block times",)
+
+
 def colour_of_family(family: str) -> str:
-    return GROUP_COLOUR.get(catalogue.group_of(family), NEUTRAL)
+    return FAMILY_COLOUR.get(family) or GROUP_COLOUR.get(
+        catalogue.group_of(family), NEUTRAL)
 
 
 def colour_of(type_: str) -> str:
@@ -143,5 +155,16 @@ def page_css() -> str:
                     max-width: 22rem; }}
   h2 {{ margin-top: 1.6rem; }}
   h3 {{ margin-top: 1.2rem; }}
+  /* The map's credit line belongs in its bottom-right corner. Streamlit
+     1.50 does not load the map library's own rules for it, and the credit
+     then falls below the map, over the chart under it. */
+  .maplibregl-ctrl-bottom-right {{ position: absolute; right: 0; bottom: 0;
+                                   z-index: 2; pointer-events: none; }}
+  .maplibregl-ctrl-bottom-right > .maplibregl-ctrl {{
+      pointer-events: auto; margin: 0 6px 6px 0; font-size: 11px;
+      background: rgba(255,255,255,0.8); border-radius: 10px;
+      padding-top: 1px; padding-bottom: 1px; padding-left: 8px;
+      color: #333; }}
+  .maplibregl-ctrl-attrib-button {{ display: none; }}
 </style>
 """

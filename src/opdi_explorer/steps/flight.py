@@ -112,8 +112,7 @@ def _close_ups(track, events) -> None:
             start -= pd.Timedelta(seconds=seconds)   # these mark the end
         a, b = st.columns([3, 2])
         with a:
-            st.plotly_chart(charts.zoom_map(track, events, start, end),
-                            width="stretch", key=f"closeup_{n}")
+            st.plotly_chart(charts.zoom_map(track, events, start, end), key=f"closeup_{n}")
         with b:
             st.markdown(f"**{title}** at {at:%H:%M:%S} UTC")
             st.markdown(_measures(e))
@@ -158,8 +157,7 @@ def _ground_views(track, events, f) -> None:
             st.markdown(f"**{title}** · {n} events")
             st.plotly_chart(
                 charts.zoom_map(track, events, start, end, height=420,
-                                width=500),
-                width="stretch", key=f"ground_{title}")
+                                width=500), key=f"ground_{title}")
 
 
 def render() -> None:
@@ -209,22 +207,24 @@ def render() -> None:
     })
 
     st.subheader("On the map")
-    st.plotly_chart(charts.flight_map(track, ev), width="stretch",
+    st.plotly_chart(charts.flight_map(track, ev),
                     key="flight_map")
-    unplaced = sorted(ev[ev["lat"].isna()]["type"].unique())
+    timed = ev["type"].isin(charts.TIME_ONLY)
+    unplaced = sorted(ev[ev["lat"].isna() & ~timed]["type"].unique())
     st.caption(
         "Grey line: the OpenSky track. Dots: the flight's events, coloured by "
         "family — click a family in the legend to hide it, hover a dot for "
-        "what it is."
+        "what it is. The block times (dark) have no position of their own: "
+        "they are drawn where the aircraft was at that time, over the rest."
         + (f" Not on the map, because they are a time without a position: "
            f"{', '.join(unplaced)}." if unplaced else ""))
 
     st.subheader("Height over time")
-    st.plotly_chart(charts.flight_profile(track, ev), width="stretch",
+    st.plotly_chart(charts.flight_profile(track, ev),
                     key="flight_profile")
 
     st.subheader("Everything that happened, in order")
-    st.plotly_chart(charts.event_timeline(ev), width="stretch",
+    st.plotly_chart(charts.event_timeline(ev),
                     key="flight_timeline")
     st.dataframe(pd.DataFrame({
         "time (UTC)": pd.to_datetime(ev["event_time"]).dt.strftime(

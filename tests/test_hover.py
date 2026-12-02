@@ -86,3 +86,54 @@ def test_every_answer_drawn_as_events_carries_what_the_hover_needs(
 def test_one_minute_is_one_minute():
     e = _event("entry-deicing_pad", '{"opdi_time_in_use_s": 60}')
     assert details.measures(e) == "1 minute on the pad"
+
+
+# -- block times: their own colour, placed, and on top ------------------------
+
+def _h1(explorer_release):
+    from opdi_explorer import data
+    from tests.conftest import DAY
+
+    return data.flight_events(DAY, "H1").frame
+
+
+def _track(events):
+    """A track through H1's events, one point a minute."""
+    times = pd.date_range(events["event_time"].min(),
+                          events["event_time"].max(), freq="1min")
+    n = len(times)
+    return pd.DataFrame({"event_time": times,
+                         "lat": [50.0 + i / n for i in range(n)],
+                         "lon": [8.5 - 9 * i / n for i in range(n)],
+                         "altitude_ft": [400.0] * n})
+
+
+def test_block_times_have_a_colour_of_their_own():
+    from opdi_explorer import style
+
+    assert style.colour_of("AOBT") == style.colour_of("AIBT")
+    assert style.colour_of("AOBT") != style.colour_of("entry-taxiway")
+    assert style.colour_of("AOBT") != style.colour_of("ATOT")
+
+
+def test_block_times_are_drawn_last_on_the_map_and_the_charts(
+        explorer_release):
+    ev = _h1(explorer_release)
+    track = _track(ev)
+    for fig in (charts.flight_map(track, ev), charts.flight_profile(track, ev),
+                charts.event_timeline(ev), charts.flight_map(None, ev)):
+        assert fig.data[-1].name == "Block times"
+        last = fig.data[-1]
+        points = last.lat if hasattr(last, "lat") else last.x
+        assert len(points) == 2                            # AOBT and AIBT
+
+
+def test_block_times_are_placed_where_the_aircraft_was(explorer_release):
+    ev = _h1(explorer_release)
+    track = _track(ev)
+    blocks = charts.flight_map(track, ev).data[-1]
+    aobt = ev[ev["type"] == "AOBT"]["event_time"].iloc[0]
+    at = track.iloc[(track["event_time"] - aobt).abs().argmin()]
+    assert abs(blocks.lat[0] - at["lat"]) < 0.02
+    hovers = " ".join(str(c) for row in blocks.customdata for c in row)
+    assert "where the aircraft was" in hovers

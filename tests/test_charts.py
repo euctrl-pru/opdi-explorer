@@ -81,10 +81,11 @@ def test_the_flight_map_draws_the_track_and_one_trace_per_family():
     fig = charts.flight_map(TRACK, EVENTS)
     names = [t.name for t in fig.data]
     assert names[0] == "OpenSky track"
-    # AOBT has no position, so its family is not on the map.
-    # In the dictionary's order, with the undescribed type last.
+    # In the dictionary's order, with the undescribed type after the rest;
+    # AOBT has no position, so it is drawn where the aircraft was, last of
+    # all, on top.
     assert names[1:] == ["Take-off and landing", "Other runway events",
-                         "Holding", catalogue.UNDESCRIBED]
+                         "Holding", catalogue.UNDESCRIBED, "Block times"]
 
 
 def test_without_a_track_the_events_are_joined_and_labelled_as_not_the_path():

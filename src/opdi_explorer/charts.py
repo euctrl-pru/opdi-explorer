@@ -463,13 +463,61 @@ _EVENT_HOVER = ("<b>%{customdata[0]}</b> · %{customdata[1]}<br>"
                 "%{customdata[2]}<i>%{customdata[3]}</i><extra></extra>")
 
 
-def _families(events: pd.DataFrame):
+def _families(events: pd.DataFrame, on_top: bool = True):
     """`(family, rows)` for the families present, in the dictionary's order,
-    with types the dictionary does not know last."""
+    with types the dictionary does not know last -- and, with *on_top*, the
+    families of `style.ON_TOP` after those, so they are drawn over them."""
     fam = events["type"].map(catalogue.family_of)
     order = [f for f in list(catalogue.FAMILIES) + [catalogue.UNDESCRIBED]
              if (fam == f).any()]
+    if on_top:
+        order = ([f for f in order if f not in style.ON_TOP]
+                 + [f for f in order if f in style.ON_TOP])
     return [(f, events[fam == f]) for f in order]
+
+
+#: Event types published as a time alone, with no position: drawn where the
+#: aircraft was at that time.
+TIME_ONLY = ("AOBT", "AIBT")
+
+
+def _place(events: pd.DataFrame, track) -> pd.DataFrame:
+    """*events*, with the block times given a place: the track's position at
+    their time, or -- without a track -- that of the nearest event in time
+    that has one. Their altitude is that of the nearest event with one: the
+    aircraft is on the ground, and a track's altitude there is often empty.
+    Rows placed so are marked `placed`.
+    """
+    if _none(events):
+        return events
+    out = events.copy()
+    out["placed"] = False
+    todo = out["type"].isin(TIME_ONLY) & out["lat"].isna()
+    if not todo.any():
+        return out
+    times = pd.to_datetime(out["event_time"]).astype("int64")
+
+    def nearest(column):
+        known = out[out[column].notna() & ~todo]
+        if known.empty:
+            return pd.Series(np.nan, index=out.index[todo])
+        kt = pd.to_datetime(known["event_time"]).astype("int64").values
+        at = [int(np.abs(kt - t).argmin()) for t in times[todo]]
+        return pd.Series(known[column].values[at], index=out.index[todo])
+
+    if not _none(track):
+        tt = pd.to_datetime(track["event_time"]).astype("int64").values
+        order = np.argsort(tt)
+        for column in ("lat", "lon"):
+            out.loc[todo, column] = np.interp(
+                times[todo], tt[order], track[column].values[order])
+    else:
+        for column in ("lat", "lon"):
+            out.loc[todo, column] = nearest(column)
+    out.loc[todo & out["altitude_ft"].isna(), "altitude_ft"] = \
+        nearest("altitude_ft")
+    out.loc[todo & out["lat"].notna(), "placed"] = True
+    return out
 
 
 def flight_map(track, events, height: int = 520, width: int = 1000):
@@ -478,6 +526,7 @@ def flight_map(track, events, height: int = 520, width: int = 1000):
     With no track -- it could not be read -- the events are joined by a thin
     line in time order, which is not the path flown and is labelled so.
     """
+    events = _place(events, track)
     placed = events.dropna(subset=["lat", "lon"]) if not _none(events) \
         else pd.DataFrame(columns=["lat", "lon", "type", "event_time"])
     if _none(track) and placed.empty:
@@ -534,6 +583,7 @@ def zoom_map(track, events, start, end, height: int = 380,
 
 def flight_profile(track, events):
     """Altitude over time, with the events at their own altitude."""
+    events = _place(events, track)
     with_alt = events.dropna(subset=["altitude_ft"]) if not _none(events) \
         else pd.DataFrame(columns=["altitude_ft", "type", "event_time"])
     if _none(track) and with_alt.empty:
@@ -580,6 +630,7 @@ def event_timeline(events):
             customdata=_event_hover(part).values,
             hovertemplate=_EVENT_HOVER))
     fig.update_yaxes(categoryorder="array",
-                     categoryarray=[f for f, _ in rows][::-1])
+                     categoryarray=[f for f, _ in _families(
+                         events, on_top=False)][::-1])
     fig.update_xaxes(title_text="Time (UTC)")
     return style.apply(fig, height=70 + 34 * len(rows), legend=False)
