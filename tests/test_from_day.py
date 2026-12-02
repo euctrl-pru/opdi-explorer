@@ -32,7 +32,7 @@ def two_days(explorer_release):
 def test_without_the_setting_every_day_is_listed(two_days, monkeypatch):
     assert release.days() == [EARLIER, DAY]
     _serve_cache(two_days, monkeypatch)
-    assert ui.days() == [DAY, EARLIER]
+    assert ui.days() == [EARLIER, DAY]          # in order, first day first
 
 
 def test_days_before_the_cut_off_are_left_out_everywhere(two_days,
@@ -111,3 +111,13 @@ def test_the_start_says_the_first_and_last_day_shown(two_days, monkeypatch):
     at = run_step("start")
     assert not at.exception
     assert "1 day** shown, from 03 April 2026 to 03 April 2026" in all_text(at)
+
+
+def test_the_day_picker_opens_on_the_first_day(two_days, monkeypatch):
+    from tests.test_pages import run_step
+
+    _serve_cache(two_days, monkeypatch)
+    at = run_step("start")
+    box = [s for s in at.selectbox if s.label == "Day"][0]
+    assert box.value == EARLIER
+    assert list(box.options)[0].startswith("03 Apr")

@@ -78,7 +78,7 @@ def test_taxi_out_is_off_block_to_take_off(explorer_release):
 def test_time_on_the_surface_by_kind(explorer_release):
     s = data.surface_time_by_kind(DAY).frame.set_index("kind")
     assert s.loc["parking_position", "median"] == 1800
-    assert s.loc["taxiway", "median"] == 240
+    assert s.loc["taxiway", "median"] == 210
 
 
 def test_top_of_climb_altitude_is_binned(explorer_release):

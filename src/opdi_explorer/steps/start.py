@@ -32,10 +32,11 @@ def _drawn(day, f, events) -> None:
         st.plotly_chart(charts.flight_profile(track, events),
                         width="stretch", key="example_profile")
     st.caption(
-        "Why this flight: of the day's flights whose off-block, take-off, "
-        "landing and in-block times are each found once and in order, after "
-        "it was first seen and before it was last seen, it is the one with "
-        "the most kinds of event.")
+        "Why this flight: of the day's flights followed from stand to stand "
+        "— off block, taxi, line-up, take-off roll, take-off, top of climb, "
+        "top of descent, landing, runway exit, taxi and in block, each found "
+        "where it belongs and the block and runway times once each — it is "
+        "the one with the most kinds of event.")
 
 
 def render() -> None:

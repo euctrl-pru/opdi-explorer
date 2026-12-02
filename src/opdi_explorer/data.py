@@ -199,6 +199,10 @@ _MILESTONE_SLACK_S = 60
 def example_flight(day) -> Result:
     """The flight that shows the most, with milestones that all make sense.
 
+    It has every part of a flight: off block, taxiway events before the
+    take-off, line-up, take-off roll, take-off, top of climb, top of descent,
+    landing, runway exit, taxiway events after it, and in block.
+
     Of the flights whose four block and runway times are all known and in
     order inside the track -- first seen, off block, take-off, landing, in
     block, last seen, so a take-off is never the first sighting -- with each
@@ -226,9 +230,10 @@ def example_flight(day) -> Result:
             SELECT flight_id,
                    count(DISTINCT type) AS kinds, count(*) AS events,
                    {' AND '.join(once(t) for t in _MILESTONES)} AS once_each,
-                   count(*) FILTER (WHERE type = 'top-of-climb') <= 1
-                   AND count(*) FILTER (WHERE type = 'top-of-descent') <= 1
+                   {once('top-of-climb')} AND {once('top-of-descent')}
                        AS one_top_each,
+                   {at('entry-taxiway')} AS taxi_first,
+                   {at('entry-taxiway', 'max')} AS taxi_last,
                    {at('AOBT')} AS aobt, {at('ATOT')} AS atot,
                    {at('ALDT')} AS aldt, {at('AIBT')} AS aibt,
                    {at('line-up', 'max')} AS line_up,
@@ -257,6 +262,9 @@ def example_flight(day) -> Result:
           AND {agrees('AOBT', 'aobt')} AND {agrees('ATOT', 'atot')}
           AND {agrees('ALDT', 'aldt')} AND {agrees('AIBT', 'aibt')}
           AND c.first_event >= f.first_seen AND c.last_event <= f.last_seen
+          AND c.taxi_first < c.atot AND c.taxi_last > c.aldt
+          AND c.line_up IS NOT NULL AND c.roll IS NOT NULL
+          AND c.vacated IS NOT NULL
           AND coalesce(c.line_up < c.atot AND c.line_up > c.aobt, TRUE)
           AND coalesce(c.roll < c.atot AND c.roll > c.aobt, TRUE)
           AND coalesce(c.toc > c.atot AND c.toc < c.aldt, TRUE)

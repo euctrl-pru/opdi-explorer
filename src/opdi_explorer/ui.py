@@ -29,13 +29,13 @@ _DAY_KEY = "explorer_day"
 
 
 def days() -> List[dt.date]:
-    """Saved days, newest first."""
+    """Saved days, in order: the first day first, and picked by default."""
     try:
         frame = _load(str(config.CACHE_DIR), "days_trend", (), ()).frame
     except cache.Missing:
         return []
     return sorted((d.date() if hasattr(d, "date") else d
-                   for d in frame["day"]), reverse=True)
+                   for d in frame["day"]))
 
 
 def has_airports() -> bool:

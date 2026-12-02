@@ -166,6 +166,22 @@ def build_release(root, with_point_merge=True):
                                      "landing": str(h1["aldt"]),
                                      "landing_method": "acdm"},
                lat=None, lon=None, alt=None),
+        # Its taxi out began on taxiway N; it taxied in on A after leaving
+        # the runway, and its descent began at the top of descent.
+        _event(h1, 18, "entry-taxiway", 3,
+               {"osm_aeroway": "taxiway", "osm_ref": "N", "osm_airport": "EDDF",
+                "opdi_time_in_use_s": 360}, lat=50.03, lon=8.56, alt=None),
+        _event(h1, 19, "top-of-descent", 75, {"method": "pru",
+                                              "observed": True},
+               lat=51.1, lon=1.0, alt=36000.0),
+        _event(h1, 20, "runway-vacated", 113, _rwy("EGLL", "27L"),
+               lat=51.465, lon=-0.44, alt=None),
+        _event(h1, 21, "entry-taxiway", 114,
+               {"osm_aeroway": "taxiway", "osm_ref": "A", "osm_airport": "EGLL",
+                "opdi_time_in_use_s": 180}, lat=51.466, lon=-0.445, alt=None),
+        _event(h1, 22, "exit-taxiway", 117,
+               {"osm_aeroway": "taxiway", "osm_ref": "A", "osm_airport": "EGLL",
+                "opdi_time_in_use_s": 180}, lat=51.468, lon=-0.448, alt=None),
     ]
     # G1: a go-around at Heathrow, then a landing found the legacy way.
     ev += [

@@ -37,7 +37,7 @@ def test_a_json_pattern_in_a_query_survives(explorer_release):
 def test_the_day_in_numbers(explorer_release):
     n = data.day_numbers(DAY).frame.iloc[0]
     assert (n["flights"], n["aircraft"], n["airports"]) == (6, 6, 7)
-    assert n["events"] == 46 and n["event_types"] == 26
+    assert n["events"] == 51 and n["event_types"] == 29
 
 
 def test_the_trend_comes_from_the_catalogue(explorer_release):
@@ -58,7 +58,7 @@ def test_the_example_is_the_flight_whose_milestones_all_make_sense(
     but no off-block or in-block event."""
     f = data.example_flight(DAY).frame
     assert list(f["flight_id"]) == ["H1"]
-    assert f.iloc[0]["kinds"] == 17
+    assert f.iloc[0]["kinds"] == 20
 
 
 def _edit(root, table, flight, **changes):
@@ -177,4 +177,33 @@ def test_a_flight_that_only_crossed_a_de_icing_pad_is_no_example(
                             '"opdi_time_in_use_s": 15}')
             for t, m in (("entry-deicing_pad", 5), ("exit-deicing_pad", 5))]
     pd.concat([frame] + rows).to_parquet(path)
+    assert "H1" not in set(data.example_flight(DAY).frame["flight_id"])
+
+
+@pytest.mark.parametrize("type_", [
+    "entry-taxiway",          # ... both before the take-off and after landing
+    "line-up", "take-off-roll", "runway-vacated",
+    "top-of-climb", "top-of-descent",
+])
+def test_the_example_has_its_taxi_runway_and_cruise_events(
+        explorer_release, type_):
+    path = (explorer_release / "published" / "flight_events"
+            / "flight_events_20260428.parquet")
+    frame = pd.read_parquet(path)
+    frame = frame[~((frame["flight_id"] == "H1") & (frame["type"] == type_))]
+    frame.to_parquet(path)
+    assert "H1" not in set(data.example_flight(DAY).frame["flight_id"])
+
+
+@pytest.mark.parametrize("minutes", [(3, 9), (114, 117)])
+def test_the_example_taxied_at_both_ends(explorer_release, minutes):
+    """Without the taxiway events of one end, H1 is no example."""
+    path = (explorer_release / "published" / "flight_events"
+            / "flight_events_20260428.parquet")
+    frame = pd.read_parquet(path)
+    times = {_FIRST + pd.Timedelta(minutes=m) for m in minutes}
+    gone = ((frame["flight_id"] == "H1")
+            & frame["type"].isin(["entry-taxiway", "exit-taxiway"])
+            & frame["event_time"].isin(times))
+    frame[~gone].to_parquet(path)
     assert "H1" not in set(data.example_flight(DAY).frame["flight_id"])
