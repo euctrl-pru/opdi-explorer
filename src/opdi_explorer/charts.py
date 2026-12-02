@@ -13,7 +13,7 @@ import pandas as pd
 import plotly.graph_objects as go
 from plotly.subplots import make_subplots
 
-from opdi_explorer import catalogue, details, style
+from opdi_explorer import catalogue, details, names, style
 
 #: A day's runways at one airport beyond this many fold into "Other": six is
 #: the number of hues that can be told apart.
@@ -371,11 +371,11 @@ def airport_map(frame):
         marker=dict(size=(total.clip(lower=1) ** 0.5).clip(upper=45) * 0.42
                     + 2.5, color=style.ACCENT, opacity=0.6),
         customdata=pd.DataFrame({
-            "a": f["airport"], "n": f["name"].fillna(""),
+            "a": [names.airport(a) for a in f["airport"]],
             "d": f["departures"], "r": f["arrivals"]}).values,
-        hovertemplate="<b>%{customdata[0]}</b> %{customdata[1]}<br>"
-                      "%{customdata[2]:,} departures · "
-                      "%{customdata[3]:,} arrivals<extra></extra>"))
+        hovertemplate="<b>%{customdata[0]}</b><br>"
+                      "%{customdata[1]:,} departures · "
+                      "%{customdata[2]:,} arrivals<extra></extra>"))
     return _map_layout(fig, 25, 10, 1.1, 520, legend=False)
 
 
@@ -399,14 +399,16 @@ def route_map(frame):
             lat=lats, lon=lons, mode="lines", showlegend=False,
             line=dict(width=1.5 + 5 * r.flights / top, color=style.ACCENT),
             opacity=0.7,
-            hovertemplate=f"<b>{r.adep} → {r.ades}</b><br>{r.flights} flights"
+            hovertemplate=f"<b>{names.airport(r.adep)} → "
+                          f"{names.airport(r.ades)}</b><br>{r.flights} flights"
                           "<extra></extra>"))
         all_lats.append(lats); all_lons.append(lons)
         ends += [(lats[0], lons[0], r.adep), (lats[-1], lons[-1], r.ades)]
     fig.add_trace(go.Scattermap(
         lat=[e[0] for e in ends], lon=[e[1] for e in ends], mode="markers",
         marker=dict(size=6, color=style.ACCENT), showlegend=False,
-        text=[e[2] for e in ends], hovertemplate="%{text}<extra></extra>"))
+        text=[names.airport(e[2]) for e in ends],
+        hovertemplate="%{text}<extra></extra>"))
     lats = pd.Series(np.concatenate(all_lats))
     lons = pd.Series(np.concatenate(all_lons))
     return _map_layout(fig, (lats.min() + lats.max()) / 2,

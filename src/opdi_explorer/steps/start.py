@@ -6,7 +6,7 @@ import pandas as pd
 import streamlit as st
 
 from opdi_explorer import config
-from opdi_explorer import cache, catalogue, charts, tracks, ui
+from opdi_explorer import cache, catalogue, charts, names, tracks, ui
 
 
 def _when(value) -> str:
@@ -86,7 +86,8 @@ def render() -> None:
         st.markdown(
             f"In the flight list, **{str(f['flt_id']).strip()}** is one row: "
             f"a {f['typecode']} of {f['icao_operator']} from "
-            f"**{f['adep']}** to **{f['ades']}**. It left its stand at "
+            f"**{names.airport(f['adep'])}** to **{names.airport(f['ades'])}**. "
+            f"It left its stand at "
             f"{_when(f['aobt'])}, was off the runway at {_when(f['atot'])}, "
             f"landed at {_when(f['aldt'])} and was parked at "
             f"{_when(f['aibt'])} (UTC). Its `flight_id` is "

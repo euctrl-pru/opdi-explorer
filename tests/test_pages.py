@@ -59,7 +59,7 @@ def test_the_flight_list_step_explains_every_column_group(explorer_cache):
     at = run_step("flight_list")
     text = all_text(at)
     assert "Unique identifier of the flight." in text
-    assert "London Heathrow Airport" in text
+    assert "London Heathrow (EGLL)" in text
     assert [t.label for t in at.tabs][:2] == [
         "Identity", "Route and how the airports were found"]
 

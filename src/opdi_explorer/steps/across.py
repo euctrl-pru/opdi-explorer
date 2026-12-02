@@ -2,7 +2,7 @@
 
 import streamlit as st
 
-from opdi_explorer import charts, style, ui
+from opdi_explorer import charts, names, style, ui
 
 _HOLD = style.GROUP_COLOUR["Holding and point merge"]
 _RUNWAY = style.GROUP_COLOUR["Runway"]
@@ -29,12 +29,13 @@ def render() -> None:
         st.markdown(
             f"**{total:,} holding{'' if total == 1 else 's'} before landing** "
             f"at the {places} destination{'' if places == 1 else 's'} with "
-            f"the most. **{top['airport']}** leads with "
+            f"the most. **{names.airport(top['airport'])}** leads with "
             f"{int(top['holdings'])}, {top['minutes']:.0f} minutes in all. "
             "Counted where `info.context` is `arrival`: the hold ended within "
             "60 minutes and 150 NM of the landing.")
         grid = ui.ask("holdings_by_destination_hour", day)
-        ui.chart(charts.heat(grid.frame, "hour", "airport", "minutes",
+        ui.chart(charts.heat(names.labelled(grid.frame, "airport"),
+                             "hour", "airport", "minutes",
                              "minutes"), grid, "hold_heat",
                  "Each row is a destination, each column an hour (UTC); a "
                  "darker cell is more minutes spent holding by flights bound "
@@ -42,14 +43,16 @@ def render() -> None:
 
     ui.question("Which airports see the most go-arounds?")
     ga = ui.ask("go_arounds_by_airport", day)
-    ui.chart(charts.ranked_bars(ga.frame, "airport", "go_arounds",
+    ui.chart(charts.ranked_bars(names.labelled(ga.frame, "airport"),
+                                "airport", "go_arounds",
                                 "go-arounds", colour=_RUNWAY), ga, "ga_rank",
              "Training aerodromes rank high: a practised missed approach is a "
              "go-around too.")
 
     ui.question("How long is the taxi-out, by airport?")
     taxi = ui.ask("taxi_out_by_airport", day)
-    ui.chart(charts.ranked_bars(taxi.frame, "airport", "median_min",
+    ui.chart(charts.ranked_bars(names.labelled(taxi.frame, "airport"),
+                                "airport", "median_min",
                                 "minutes (median)", colour=_GROUND, n=25,
                                 fmt=".1f"), taxi, "taxi_rank",
              "From off-block to take-off. Only airports with at least five "
@@ -66,7 +69,8 @@ def render() -> None:
         st.info("No point-merge leg was flown on this day.")
     else:
         ui.chart(charts.scatter_xy(
-            pms.frame, "leg_nm", "leg_s", "Distance flown along the leg (NM)",
+            names.labelled(pms.frame, "airport"), "leg_nm", "leg_s",
+            "Distance flown along the leg (NM)",
             "Time on the leg (s)", by="airport", hover="merge_point"), pms,
             "pms_scatter",
             f"{len(pms.frame):,} legs flown. Each dot is one, coloured by the "
@@ -79,7 +83,8 @@ def render() -> None:
         st.info("No landing with a runway was found on this day.")
     else:
         airport = st.selectbox("Airport", list(airports["airport"]),
-                               key="across_runway_airport")
+                               key="across_runway_airport",
+                               format_func=names.airport)
         use = ui.ask("runway_use", day, airport)
         ui.chart(charts.runway_use(use.frame), use, "across_runway",
                  "Stacked by runway. A change of colour from one hour to the "
@@ -91,7 +96,8 @@ def render() -> None:
         "aircraft burns more than in a continuous descent. This is minutes "
         "of it per arrival, at the airports with the most arrivals.")
     level = ui.ask("level_share_in_descent", day)
-    ui.chart(charts.ranked_bars(level.frame, "airport",
+    ui.chart(charts.ranked_bars(names.labelled(level.frame, "airport"),
+                                "airport",
                                 "level_min_per_arrival",
                                 "minutes level per arrival", colour=_VERTICAL,
                                 n=25, fmt=".1f"), level, "level_rank")

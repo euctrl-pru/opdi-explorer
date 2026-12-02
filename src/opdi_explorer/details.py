@@ -5,6 +5,8 @@ import json
 
 import pandas as pd
 
+from opdi_explorer import names
+
 
 def info(event) -> dict:
     """`info` as a dict; empty when it is anything else.
@@ -40,7 +42,7 @@ def _given(value) -> bool:
 
 
 def _at(text: str, airport) -> str:
-    return f"{text} at {airport}" if _given(airport) else text
+    return f"{text} at {names.airport(airport)}" if _given(airport) else text
 
 
 def measures(event) -> str:
@@ -70,7 +72,8 @@ def measures(event) -> str:
     if t.startswith("xing-") and t.endswith("nm") and "direction" in i:
         text = f"{i['direction']}, {num(i.get('bearing')):.0f}°"
         airport = i.get("apt_icao")
-        return f"{text} from {airport}" if _given(airport) else text
+        return (f"{text} from {names.airport(airport)}" if _given(airport)
+                else text)
     if "runway" in i:
         return _at(f"runway {i['runway']}", i.get("apt_icao"))
     if "stand" in i:
@@ -91,7 +94,8 @@ def _flight(event) -> str:
         return ""
     ends = [event.get("adep"), event.get("ades")]
     if any(_given(e) for e in ends):
-        name += " " + " → ".join(str(e) if _given(e) else "?" for e in ends)
+        name += " " + " → ".join(names.airport(e) if _given(e) else "?"
+                                 for e in ends)
     return name
 
 

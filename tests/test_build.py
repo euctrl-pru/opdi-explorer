@@ -261,8 +261,8 @@ def test_named_answers_can_be_refreshed_in_place(
 
     assert cache.load(out, "where", (DAY, "go-around"), {}).sql == "new"
     assert cache.load(out, "day_numbers", (DAY,), {}).frame.equals(before)
-    entries = json.loads((out / f"{DAY:%Y-%m-%d}" / "sql.json").read_text())
-    everything = len(entries) + 1                    # and the trend
+    everything = sum(len(json.loads(f.read_text()))
+                     for f in out.glob("*/sql.json"))  # the day and "all"
     assert cache.manifest(out)["answers"] == everything
     assert not out.with_name("cache.tmp").exists()
 

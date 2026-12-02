@@ -4,7 +4,8 @@ import pandas as pd
 import streamlit as st
 
 from opdi_explorer import config
-from opdi_explorer import build, cache, catalogue, charts, data, style, tracks, ui
+from opdi_explorer import (build, cache, catalogue, charts, data, names,
+                           style, tracks, ui)
 from opdi_explorer.details import info as _info, measures as _measures, num as _num
 
 #: Minutes of track shown either side of a holding, go-around or leg.
@@ -37,7 +38,8 @@ def _name(f) -> str:
 
 
 def _label(f) -> str:
-    route = f"{_text(f['adep']) or '?'} → {_text(f['ades']) or '?'}"
+    route = (f"{names.airport(f['adep']) or '?'} → "
+             f"{names.airport(f['ades']) or '?'}")
     why = f" · {f['why']}" if "why" in f.index and _text(f["why"]) else ""
     return f"{_name(f)}  {route}{why}"
 
@@ -68,8 +70,9 @@ def _sentence(f) -> str:
         parts.append(f"a {_text(f['typecode'])}")
     if _text(f.get("icao_operator")):
         parts.append(f"of {_text(f['icao_operator'])}")
-    parts.append(f"from **{_text(f.get('adep')) or 'an unknown airport'}** to "
-                 f"**{_text(f.get('ades')) or 'an unknown airport'}**")
+    parts.append(
+        f"from **{names.airport(f.get('adep')) or 'an unknown airport'}** to "
+        f"**{names.airport(f.get('ades')) or 'an unknown airport'}**")
     seen = (f"first seen {pd.Timestamp(f['first_seen']):%d %b %H:%M}, last "
             f"seen {pd.Timestamp(f['last_seen']):%d %b %H:%M} UTC")
     return " ".join(parts) + ", " + seen + "."
@@ -136,7 +139,7 @@ def _ground_views(track, events, f) -> None:
         t = pd.Timestamp(took_off.iloc[0])
         before = ground[pd.to_datetime(ground["event_time"]) <= t]
         if len(before) >= 3:
-            views.append((f"Leaving {_text(f.get('adep')) or 'the airport'}",
+            views.append((f"Leaving {names.airport(f.get('adep')) or 'the airport'}",
                           pd.Timestamp(before["event_time"].min())
                           - pd.Timedelta(minutes=1),
                           t + pd.Timedelta(seconds=45), len(before)))
@@ -144,7 +147,7 @@ def _ground_views(track, events, f) -> None:
         t = pd.Timestamp(landed.iloc[-1])
         after = ground[pd.to_datetime(ground["event_time"]) >= t]
         if len(after) >= 3:
-            views.append((f"Arriving at {_text(f.get('ades')) or 'the airport'}",
+            views.append((f"Arriving at {names.airport(f.get('ades')) or 'the airport'}",
                           t - pd.Timedelta(seconds=45),
                           pd.Timestamp(after["event_time"].max())
                           + pd.Timedelta(minutes=1), len(after)))
@@ -181,8 +184,9 @@ def render() -> None:
         ui.back_next("flight")
         return
 
-    route = (f"{_name(f)} &nbsp;·&nbsp; {_text(f.get('adep')) or '?'} → "
-             f"{_text(f.get('ades')) or '?'}")
+    route = (f"{_name(f)} &nbsp;·&nbsp; "
+             f"{names.airport(f.get('adep')) or '?'} → "
+             f"{names.airport(f.get('ades')) or '?'}")
     why = _text(f.get("why")) if "why" in f.index else ""
     facts = [" of ".join(x for x in (_text(f.get("typecode")),
                                      _text(f.get("icao_operator"))) if x),

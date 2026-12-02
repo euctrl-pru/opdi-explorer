@@ -286,6 +286,23 @@ def example_flight(day) -> Result:
         """, day, max_hours=MAX_FLIGHT_HOURS)
 
 
+def airport_names() -> Result:
+    """Every airport's name, by its code: OurAirports' `ident` and `name`.
+
+    Empty when the release has no airports table; the codes are then shown
+    alone.
+    """
+    if not has_airports():
+        return Result(pd.DataFrame({"airport": pd.Series(dtype="string"),
+                                    "name": pd.Series(dtype="string")}), "")
+    return run("""
+        SELECT ident AS airport, name
+        FROM {airports}
+        WHERE ident IS NOT NULL AND name IS NOT NULL
+        ORDER BY ident
+        """)
+
+
 def airports_by_departures(day) -> Result:
     counts = """
         WITH movements AS (

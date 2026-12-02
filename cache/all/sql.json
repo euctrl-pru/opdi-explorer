@@ -4,5 +4,11 @@
   "args": [],
   "kwargs": {},
   "sql": "SELECT day, flights, events\nFROM read_parquet('catalogue.parquet')\nORDER BY day"
+ },
+ "airport_names__66673287205e": {
+  "name": "airport_names",
+  "args": [],
+  "kwargs": {},
+  "sql": "SELECT ident AS airport, name\nFROM read_parquet('oa_airports/*.parquet')\nWHERE ident IS NOT NULL AND name IS NOT NULL\nORDER BY ident"
  }
 }

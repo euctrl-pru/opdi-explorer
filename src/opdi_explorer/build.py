@@ -46,6 +46,9 @@ PER_DAY = (
     "runway_airports",
 )
 
+#: The answers asked once for the whole release, not per day.
+RELEASE_WIDE = ("days_trend", "airport_names")
+
 #: The ring whose arrival bearings the Distance rings chart draws.
 RING = "xing-40nm"
 
@@ -225,7 +228,7 @@ def _prune(root: Path, when: dt.date) -> None:
 #: (the event types of the day, the airports a picker offers): refreshing
 #: one of them would leave the answers built on the old one.
 REFRESHABLE = ((set(PER_DAY) - {"type_counts", "runway_airports"})
-               | {"where", "by_hour", "sample_row"})
+               | {"where", "by_hour", "sample_row"} | set(RELEASE_WIDE))
 
 
 def refresh(out: Path, names, log: Callable = print) -> dict:
@@ -249,7 +252,12 @@ def refresh(out: Path, names, log: Callable = print) -> dict:
     shutil.rmtree(tmp, ignore_errors=True)
     shutil.copytree(out, tmp)
     try:
-        for when in [dt.date.fromisoformat(d) for d in manifest["days"]]:
+        for name in [n for n in names if n in RELEASE_WIDE]:
+            cache.save(tmp, name, (), {}, _retry(getattr(data, name), log))
+            log(f"{name} asked again")
+        names = [n for n in names if n not in RELEASE_WIDE]
+        days = [dt.date.fromisoformat(d) for d in manifest["days"]]
+        for when in days if names else []:
             started = time.time()
 
             def ask(name, *args):
@@ -316,8 +324,9 @@ def run(out: Path, log: Callable = print, resume: bool = False,
     if not resume:
         shutil.rmtree(tmp, ignore_errors=True)
     try:
-        cache.save(tmp, "days_trend", (), {}, _retry(data.days_trend, log))
-        answers = 1
+        for name in RELEASE_WIDE:
+            cache.save(tmp, name, (), {}, _retry(getattr(data, name), log))
+        answers = len(RELEASE_WIDE)
         for when in days:
             folder = tmp / f"{when:%Y-%m-%d}"
             if (folder / _DONE).exists():

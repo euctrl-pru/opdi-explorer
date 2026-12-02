@@ -3,7 +3,7 @@
 import pandas as pd
 import streamlit as st
 
-from opdi_explorer import catalogue, charts, style, ui
+from opdi_explorer import catalogue, charts, names, style, ui
 
 
 def _shown(value) -> str:
@@ -31,7 +31,8 @@ def render() -> None:
     if row is not None:
         st.caption(
             f"The example values are those of {str(row['flt_id']).strip()} "
-            f"({row['adep']} to {row['ades']}) on {day:%d %B %Y}.")
+            f"({names.airport(row['adep'])} to {names.airport(row['ades'])}) "
+            f"on {day:%d %B %Y}.")
     for tab, (group, columns) in zip(
             st.tabs(list(catalogue.COLUMN_GROUPS)),
             catalogue.COLUMN_GROUPS.items()):
@@ -65,16 +66,15 @@ def render() -> None:
         b = busiest.iloc[0]
         st.markdown(
             f"**{len(airports.frame):,} airports** had at least one departure "
-            f"or arrival. The busiest was **{b['airport']}**"
-            + (f" ({b['name']})" if isinstance(b["name"], str) else "")
-            + f" with {int(b['departures']):,} departures and "
+            f"or arrival. The busiest was **{names.airport(b['airport'])}**"
+            f" with {int(b['departures']):,} departures and "
               f"{int(b['arrivals']):,} arrivals.")
     if not ui.has_airports():
         st.info("This release has no table of airport positions "
                 "(`oa_airports`), so airports and routes cannot be put on a "
                 "map. The counts below are unaffected.")
         ui.chart(charts.ranked_bars(
-            airports.frame.assign(
+            names.labelled(airports.frame, "airport").assign(
                 movements=airports.frame["departures"]
                 + airports.frame["arrivals"]),
             "airport", "movements", "movements"), airports, "airports_rank")
@@ -90,7 +90,8 @@ def render() -> None:
     with a:
         ui.chart(charts.route_map(routes.frame), routes, "routes_map")
     with b:
-        st.dataframe(routes.frame[["adep", "ades", "flights"]],
+        st.dataframe(names.labelled(routes.frame, "adep", "ades")[
+                         ["adep", "ades", "flights"]],
                      hide_index=True, width="stretch", height=440)
 
     ui.question("When are flights first seen?")

@@ -5,7 +5,7 @@ import json
 import pandas as pd
 import streamlit as st
 
-from opdi_explorer import catalogue, charts, data, style, ui
+from opdi_explorer import catalogue, charts, data, names, style, ui
 
 #: Event columns every row has, whatever its type.
 _COMMON = [
@@ -39,7 +39,9 @@ def _airport_picker(day, type_: str, key: str, label: str):
         return None
     return st.selectbox(
         label, list(top["airport"]), key=key,
-        format_func=lambda a: f"{a} ({int(top.set_index('airport').loc[a, 'events']):,})")
+        format_func=lambda a: (
+            f"{names.airport(a)} · "
+            f"{int(top.set_index('airport').loc[a, 'events']):,}"))
 
 
 def _family_chart(day, family: str, type_: str) -> None:
@@ -51,7 +53,8 @@ def _family_chart(day, family: str, type_: str) -> None:
         airport = st.selectbox(
             "Airport", list(offered["airport"]), key="rwy_airport",
             format_func=lambda a: (
-                f"{a} ({int(offered.set_index('airport').loc[a, 'movements']):,})")
+                f"{names.airport(a)} · "
+                f"{int(offered.set_index('airport').loc[a, 'movements']):,}")
         ) if not offered.empty else None
         if airport:
             r = ui.ask("runway_use", day, airport)
@@ -63,7 +66,8 @@ def _family_chart(day, family: str, type_: str) -> None:
         with a:
             st.markdown("**Where aircraft go around most.**")
             g = ui.ask("go_arounds_by_airport", day)
-            ui.chart(charts.ranked_bars(g.frame, "airport", "go_arounds",
+            ui.chart(charts.ranked_bars(names.labelled(g.frame, "airport"),
+                                        "airport", "go_arounds",
                                         "go-arounds", n=15), g, "family_ga")
         with b:
             st.markdown("**How long aircraft wait on the runway** between "
@@ -77,7 +81,8 @@ def _family_chart(day, family: str, type_: str) -> None:
         st.markdown("**Taxi-out time by airport**: from off-block to "
                     "take-off, which `AOBT` carries in `info.take_off`.")
         t = ui.ask("taxi_out_by_airport", day)
-        ui.chart(charts.ranked_bars(t.frame, "airport", "median_min",
+        ui.chart(charts.ranked_bars(names.labelled(t.frame, "airport"),
+                                    "airport", "median_min",
                                     "minutes (median)", n=25, fmt=".1f"),
                  t, "family_taxi",
                  "Airports with at least five flights whose off-block was "
@@ -134,7 +139,8 @@ def _family_chart(day, family: str, type_: str) -> None:
         with b:
             st.markdown("**Where flights hold before landing.**")
             d = ui.ask("holdings_by_destination", day)
-            ui.chart(charts.ranked_bars(d.frame, "airport", "holdings",
+            ui.chart(charts.ranked_bars(names.labelled(d.frame, "airport"),
+                                        "airport", "holdings",
                                         "holdings", n=15,
                                         colour=style.GROUP_COLOUR[
                                             "Holding and point merge"]),
@@ -144,7 +150,8 @@ def _family_chart(day, family: str, type_: str) -> None:
                     "to the merge point, and how far the merge point then is.")
         p = ui.ask("pms_leg_vs_direct", day)
         ui.chart(charts.scatter_xy(
-            p.frame, "leg_nm", "direct_nm", "Distance flown along the leg (NM)",
+            names.labelled(p.frame, "airport"), "leg_nm", "direct_nm",
+            "Distance flown along the leg (NM)",
             "Distance left to the merge point (NM)", by="airport",
             hover="merge_point"), p, "family_pms",
             "A long way along the leg means the aircraft was kept waiting "
