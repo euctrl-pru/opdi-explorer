@@ -80,13 +80,34 @@ def logo_for(theme: Optional[str]) -> Path:
     return ASSETS / f"opdi-logo-{'dark' if theme == 'dark' else 'light'}.png"
 
 
-def logo() -> None:
-    """The logo at the left of the step menu.
+def page_theme(configured: Optional[str], viewer: Optional[str]) -> \
+        Optional[str]:
+    """The theme the page is shown in: the app's own (`theme.base` in
+    `.streamlit/config.toml`) when it sets one, else the viewer's."""
+    return configured if configured in ("light", "dark") else viewer
 
+
+def _configured_theme() -> Optional[str]:
+    try:
+        return st.get_option("theme.base")
+    except Exception:
+        return None
+
+
+def _viewer_theme() -> Optional[str]:
+    return getattr(getattr(st.context, "theme", None), "type", None)
+
+
+def logo() -> None:
+    """The logo at the left of the step menu, in the version made for the
+    page's background.
+
+    The app is set to the light theme, so a viewer whose system is dark still
+    sees a white page: the logo follows the page, not the viewer's system.
     No `icon_image`: without a sidebar Streamlit shows only that one, and the
     letters would be lost.
     """
-    theme = getattr(getattr(st.context, "theme", None), "type", None)
+    theme = page_theme(_configured_theme(), _viewer_theme())
     st.logo(logo_for(theme), size="large")
 
 

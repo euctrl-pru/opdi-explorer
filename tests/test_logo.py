@@ -38,3 +38,30 @@ def test_every_page_shows_the_logo(explorer_cache, monkeypatch):
     at = run_step("start")
     assert not at.exception
     assert shown and "opdi-logo" in shown[0][0]
+
+
+@pytest.mark.parametrize("configured, viewer, name", [
+    # The app's own theme wins: it is the background the logo is shown on.
+    ("light", "dark", "opdi-logo-light.png"),
+    ("light", None, "opdi-logo-light.png"),
+    ("dark", "light", "opdi-logo-dark.png"),
+    # With no theme set, the page follows the viewer, and so does the logo.
+    (None, "dark", "opdi-logo-dark.png"),
+    (None, None, "opdi-logo-light.png"),
+])
+def test_the_logo_follows_the_theme_the_page_is_shown_in(configured, viewer,
+                                                         name):
+    assert ui.logo_for(ui.page_theme(configured, viewer)).name == name
+
+
+def test_a_dark_system_still_gets_dark_letters_on_the_light_app(
+        explorer_cache, monkeypatch):
+    """The app is set to the light theme; a viewer whose system is dark sees
+    it light, and must get the logo with dark letters."""
+    shown = []
+    monkeypatch.setattr(st, "logo", lambda image, **kw: shown.append(
+        str(image)))
+    monkeypatch.setattr(ui, "_viewer_theme", lambda: "dark")
+    at = run_step("start")
+    assert not at.exception
+    assert shown and shown[0].endswith("opdi-logo-light.png")
