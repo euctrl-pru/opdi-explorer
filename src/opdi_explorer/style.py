@@ -153,6 +153,14 @@ def page_css() -> str:
   .ex-table td.v {{ font-family: ui-monospace, monospace; font-size: 0.86rem;
                     overflow-wrap: anywhere; min-width: 11rem;
                     max-width: 22rem; }}
+  /* A tip box in the colours of Streamlit's own blue callout, which cannot
+     hold a page link itself. */
+  .st-key-tip {{ background: rgba(28,131,225,0.1); color: rgb(0,66,128);
+                 border-radius: 0.5rem; padding: 1rem 1rem 0.5rem 1rem;
+                 gap: 0.5rem; }}
+  .st-key-tip p {{ margin-bottom: 0; }}
+  .st-key-tip a {{ padding-left: 0; }}
+  .st-key-tip a p {{ font-weight: 600; }}
   h2 {{ margin-top: 1.6rem; }}
   h3 {{ margin-top: 1.2rem; }}
   /* The map's credit line belongs in its bottom-right corner. Streamlit
