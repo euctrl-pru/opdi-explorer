@@ -17,7 +17,7 @@ entry and names itself on hover.
 
 from typing import Dict
 
-from opdi_explorer import catalogue
+from opdi_explorer import basemap, catalogue
 
 #: Colour group -> hue, in fixed order. Colour follows the group, never the
 #: number of groups on screen.
@@ -55,7 +55,8 @@ FAMILY_SYMBOL: Dict[str, str] = {
 #: Sequential ramp for magnitude (one hue, light to dark).
 SEQUENTIAL = [[0.0, "#e6f5f5"], [0.5, "#5cc4c4"], [1.0, "#00696b"]]
 
-MAP_STYLE = "carto-positron"
+#: The basemap of every Plotly map: CARTO Positron, loaded with the key.
+MAP_STYLE = basemap.style("positron")
 
 
 #: Families that wear a colour of their own instead of their group's. Block
