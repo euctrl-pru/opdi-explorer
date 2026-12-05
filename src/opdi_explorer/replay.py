@@ -48,6 +48,54 @@ def label(type_: str) -> str:
     return text[:1].upper() + text[1:]
 
 
+def _round_to(value, step: int) -> int:
+    return int(round(float(value) / step) * step)
+
+
+def brief(event, alt=None) -> str:
+    """A few words on one event for the replay's event log: which taxiway,
+    stand or runway, which FIRs, which way, at what level."""
+    i = details.info(event)
+    t = str(event["type"])
+    if alt is None:
+        alt = event.get("altitude_ft")
+    if t in ("first_seen", "last_seen"):
+        return f"{'first' if t == 'first_seen' else 'last'} ADS-B report"
+    if t.startswith(("entry-", "exit-")):
+        kind = i.get("osm_aeroway") or t.split("-", 1)[1]
+        ref = i.get("osm_ref")
+        if kind == "parking_position":
+            return f"Stand {ref}" if ref else "a stand"
+        if kind == "taxiway":
+            return str(ref) if ref else "unnamed taxiway"
+        return f"{kind.replace('_', ' ')} {ref}".strip() if ref else kind.replace("_", " ")
+    if i.get("runway") and t in ("line-up", "take-off-roll", "ATOT", "xing-runway-threshold",
+                                 "ALDT", "runway-vacated", "go-around"):
+        return f"RWY {i['runway']}"
+    if t == "AIBT" and i.get("stand"):
+        return f"Stand {i['stand']}"
+    if t == "xing-fir" and i.get("fir_from"):
+        return f"{i['fir_from']} → {i.get('fir_to', '?')}"
+    if t.startswith("xing-fl"):
+        return {"up": "climbing", "down": "descending"}.get(i.get("direction"), "")
+    if t.startswith("xing-") and t.endswith("nm"):
+        bearing = i.get("bearing")
+        way = i.get("direction", "")
+        return f"{way}, {float(bearing):.0f}°" if bearing is not None else way
+    if t in ("level-start", "level-end", "top-of-climb", "top-of-descent") and alt is not None \
+            and not pd.isna(alt):
+        return f"at FL{_round_to(alt, 1000) // 100:03d}" if t.startswith("level") \
+            else f"FL{_round_to(alt, 100) // 100:03d}"
+    if t.startswith("level-off") and i.get("level_ft") is not None:
+        return f"{_round_to(i['level_ft'], 10):,} ft for {float(i.get('duration_s', 0)):.0f} s"
+    if t == "holding-start" and i.get("pattern"):
+        turns = {"L": "left turns", "R": "right turns"}.get(i.get("direction"), "")
+        return ", ".join(x for x in (i["pattern"], turns) if x)
+    if t == "holding-end" and i.get("circuits") is not None:
+        return f"{i['circuits']} circuits, {float(i.get('duration_s', 0)) / 60:.0f} min"
+    return ""
+
+
 def _first_sentence(text: str) -> str:
     return text.split(". ")[0].rstrip(".") + "."
 
@@ -169,6 +217,7 @@ def flight_data(flight, track: pd.DataFrame, events: pd.DataFrame) -> dict:
             "card": type_ in MILESTONES,
             "text": _first_sentence(catalogue.event(type_).description),
             "detail": details.measures(e) if "info" in e else "",
+            "brief": brief(e, e_alt) if "info" in e else "",
         })
 
     return {
@@ -248,13 +297,14 @@ _PAGE = r"""<!doctype html>
   .clock small { font-size: 14px; opacity: .7; margin-left: 4px; }
   .read { font-size: 15px; margin-top: 6px; font-variant-numeric: tabular-nums; opacity: .92; }
   .read b { color: #5fd3d3; }
-  #feed { position: absolute; left: 20px; top: 128px; width: 300px; pointer-events: none;
+  #feed { position: absolute; left: 20px; top: 128px; width: 340px; pointer-events: none;
           display: flex; flex-direction: column; gap: 5px; }
   .item { background: rgba(7,16,31,.72); border-radius: 8px; padding: 5px 9px; font-size: 12.5px;
           display: flex; gap: 8px; align-items: baseline; backdrop-filter: blur(3px);
           animation: in .35s ease-out; }
   .item i { width: 9px; height: 9px; border-radius: 50%; flex: none; transform: translateY(1px); }
   .item .tm { opacity: .6; font-variant-numeric: tabular-nums; }
+  .item em { font-style: normal; color: #6fdcdc; margin-left: 4px; }
   .item:nth-child(n+5) { opacity: .55; }
   @keyframes in { from { opacity: 0; transform: translateX(-12px); } to { opacity: 1; transform: none; } }
   #card { position: absolute; right: 20px; top: 118px; width: 330px; background: rgba(7,16,31,.88);
@@ -406,7 +456,7 @@ map.on("load", () => {
 function fire(e) {
   const item = document.createElement("div"); item.className = "item";
   item.innerHTML = "<i style='background:" + e.colour + "'></i><span class='tm'>" + hms(e.t) +
-                   "</span><span>" + esc(e.label) + "</span>";
+                   "</span><span>" + esc(e.label) + (e.brief ? " <em>" + esc(e.brief) + "</em>" : "") + "</span>";
   $("feed").prepend(item);
   while ($("feed").children.length > 7) $("feed").lastChild.remove();
   if (e.card) showCard(e);
@@ -425,7 +475,7 @@ function seek(time) {
   $("feed").innerHTML = ""; EV.slice(Math.max(0, next - 7), next).forEach(e => {
     const item = document.createElement("div"); item.className = "item";
     item.innerHTML = "<i style='background:" + e.colour + "'></i><span class='tm'>" + hms(e.t) +
-                     "</span><span>" + esc(e.label) + "</span>"; $("feed").prepend(item); });
+                     "</span><span>" + esc(e.label) + (e.brief ? " <em>" + esc(e.brief) + "</em>" : "") + "</span>"; $("feed").prepend(item); });
   $("card").classList.remove("on");
 }
 

@@ -160,3 +160,35 @@ def test_page_brings_out_the_airport_layout():
     page = replay.html(replay.flight_data(FLIGHT, _track(), _events()))
     assert "aeroway-runway" in page and "aeroway-taxiway" in page  # CARTO paints them near-black
     assert '"aerodrome"' in page or "'aerodrome'" in page
+
+
+def _event(type_, info=None, alt=None):
+    import json as _json
+    return pd.Series(dict(type=type_, info=_json.dumps(info) if info else None, altitude_ft=alt))
+
+
+def test_brief_names_the_taxiway_stand_and_runway():
+    assert replay.brief(_event("entry-taxiway", {"osm_aeroway": "taxiway", "osm_ref": "TWY H"})) == "TWY H"
+    assert replay.brief(_event("exit-taxiway", {"osm_aeroway": "taxiway"})) == "unnamed taxiway"
+    assert replay.brief(_event("entry-parking_position",
+                               {"osm_aeroway": "parking_position", "osm_ref": "6"})) == "Stand 6"
+    assert replay.brief(_event("line-up", {"runway": "03R"})) == "RWY 03R"
+    assert replay.brief(_event("AIBT", {"stand": "6"})) == "Stand 6"
+
+
+def test_brief_for_airborne_events():
+    assert replay.brief(_event("xing-fir", {"fir_from": "LSASUIR", "fir_to": "LFFFUIR"})) == "LSASUIR → LFFFUIR"
+    assert replay.brief(_event("xing-fl100", {"direction": "up"})) == "climbing"
+    assert replay.brief(_event("xing-fl100", {"direction": "down"})) == "descending"
+    assert replay.brief(_event("xing-40nm", {"direction": "outbound", "bearing": 293.0})) == "outbound, 293°"
+    assert replay.brief(_event("level-start", alt=34012)) == "at FL340"
+    assert replay.brief(_event("level-off-descent-start",
+                               {"level_ft": 4856.25, "duration_s": 40.0})) == "4,860 ft for 40 s"
+    assert replay.brief(_event("holding-start", {"pattern": "racetrack", "direction": "L"})) == "racetrack, left turns"
+    assert replay.brief(_event("holding-end", {"circuits": 2.3, "duration_s": 775.0})) == "2.3 circuits, 13 min"
+    assert replay.brief(_event("first_seen")) == "first ADS-B report"
+
+
+def test_events_carry_their_brief():
+    d = replay.flight_data(FLIGHT, _track(), _events())
+    assert all("brief" in e for e in d["events"])
