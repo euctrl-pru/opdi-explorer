@@ -120,8 +120,8 @@ def render() -> None:
         "start",
         "The Open Performance Data Initiative (OPDI) turns the aircraft "
         "position reports received by the OpenSky Network into two tables "
-        "researchers and enthusiasts can download: a <b>flight list</b> and a "
-        "table of <b>flight events</b>. This tour shows what is in each, what "
+        "researchers and enthusiasts can download: a <b>worldwide</b> <b>flight list</b> "
+        "and a table of <b>flight events</b>. This tour shows what is in each, what "
         "every event means, and what you can work out from them.")
     _replay(day)
 

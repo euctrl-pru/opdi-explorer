@@ -205,5 +205,15 @@ def page_css() -> str:
                    margin: 0.15rem 0 0.4rem 0; padding: 0; }}
   .ex-banner p {{ color: rgba(255,255,255,0.88); font-size: 1.08rem; line-height: 1.55;
                   max-width: 54rem; margin: 0; }}
+  /* Phones: the banner's timeline keeps its dots, only the current step named. */
+  @media (max-width: 640px) {{
+    .ex-banner {{ padding: 0.9rem 1rem 1.1rem 1rem; border-radius: 14px; }}
+    .ex-progress {{ margin-bottom: 0.8rem; }}
+    .ex-banner a.ex-dot {{ font-size: 0.75rem; }}
+    .ex-banner a.ex-dot:not(.on) {{ font-size: 0; gap: 0; }}
+    .ex-line {{ margin: 0 0.35rem; }}
+    .ex-banner h1 {{ font-size: 1.8rem; }}
+    .ex-banner p {{ font-size: 0.95rem; line-height: 1.45; }}
+  }}
 </style>
 """

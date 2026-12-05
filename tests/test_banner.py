@@ -55,3 +55,16 @@ def test_start_shows_the_replay(explorer_cache):
 def test_start_tip_says_another_day_flies_another_flight(explorer_cache):
     text = all_text(run_step("start"))
     assert "pick another day" in text.lower() and "another example flight" in text.lower()
+
+
+def test_banner_has_a_phone_layout():
+    css = style.page_css()
+    phone = css[css.index("@media (max-width: 640px)"):]
+    assert ".ex-banner" in phone and ".ex-dot" in phone
+
+
+def test_start_lead_says_worldwide():
+    from opdi_explorer.steps import start
+    import inspect
+    src = inspect.getsource(start.render)
+    assert "<b>worldwide</b> <b>flight list</b>" in src

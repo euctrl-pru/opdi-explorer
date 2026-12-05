@@ -219,3 +219,13 @@ def test_page_has_a_fullscreen_button():
 def test_brief_drops_date_notes_from_osm_names():
     assert replay.brief(_event("entry-taxiway", {"osm_aeroway": "taxiway",
                                                  "osm_ref": "P (from 2026-11-26)"})) == "P"
+
+
+def test_page_has_a_phone_layout():
+    page = replay.html(replay.flight_data(FLIGHT, _track(), _events()))
+    assert "@media (max-width: 640px)" in page
+
+
+def test_page_has_a_half_speed_button():
+    page = replay.html(replay.flight_data(FLIGHT, _track(), _events()))
+    assert '<button data-speed="0.5">0.5×</button>' in page

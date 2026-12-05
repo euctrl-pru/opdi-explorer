@@ -356,6 +356,36 @@ _PAGE = r"""<!doctype html>
   .groups i { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 4px; }
   .plane { width: 30px; height: 30px; filter: drop-shadow(0 0 6px rgba(0,163,163,.9)); }
   .maplibregl-ctrl-attrib { font-size: 10px; }
+  /* Phones: the same pieces, stacked so nothing overlaps. */
+  @media (max-width: 640px) {
+    #map, #trail { bottom: 132px; }
+    #trail { height: calc(100% - 132px); }
+    .hud { left: 12px; top: 10px; right: 12px; }
+    .kicker { font-size: 9px; letter-spacing: .1em; }
+    .call { font-size: 22px; }
+    .route { font-size: 11.5px; }
+    .meta { display: none; }
+    .gauges { left: 12px; right: auto; top: 82px; text-align: left; display: flex;
+              gap: 10px; align-items: baseline; }
+    .clock { font-size: 20px; }
+    .clock small { font-size: 10px; }
+    .read { font-size: 12px; margin-top: 0; }
+    #feed { left: 12px; right: 12px; width: auto; top: 112px; gap: 3px; }
+    .item { font-size: 11px; padding: 3px 7px; }
+    .item:nth-child(n+4) { display: none; }
+    #card { left: 12px; right: 12px; width: auto; top: auto; bottom: 168px;
+            padding: 9px 12px 10px 16px; border-radius: 10px; }
+    #card .name { font-size: 16px; }
+    #card .text { font-size: 12px; margin-top: 4px; }
+    #card .detail, #card .when { font-size: 11.5px; }
+    .bottom { height: 132px; }
+    #phases { margin: 6px 12px 0; height: 18px; }
+    #phases div { font-size: 9.5px; line-height: 18px; }
+    #profile { margin: 4px 12px 0; width: calc(100% - 24px); height: 44px; }
+    .ctl { left: 12px; right: 12px; bottom: 8px; gap: 4px; flex-wrap: nowrap; }
+    .ctl button { font-size: 11px; padding: 5px 7px; flex: 1 1 auto; }
+    .groups { display: none; }
+  }
 </style></head>
 <body>
 <div id="map"></div>
@@ -379,7 +409,7 @@ _PAGE = r"""<!doctype html>
   <div id="phases"></div>
   <canvas id="profile"></canvas>
   <div class="ctl"><button id="play">Pause</button>
-    <button data-speed="1">1×</button><button data-speed="2">2×</button><button data-speed="4">4×</button>
+    <button data-speed="0.5">0.5×</button><button data-speed="1">1×</button><button data-speed="2">2×</button><button data-speed="4">4×</button>
     <button id="again">Restart</button>
     <button id="full" title="Full screen (Esc to leave)">⛶ Full screen</button></div>
   <div class="groups">__GROUPS__</div>
@@ -568,8 +598,11 @@ fullBtn.onclick = () => {
   if (el.requestFullscreen) el.requestFullscreen().catch(() => window.open(location.href, "_blank"));
   else window.open(location.href, "_blank");
 };
-document.addEventListener("fullscreenchange", () => {
-  fullBtn.textContent = document.fullscreenElement ? "Exit full screen" : "⛶ Full screen";
-});
+const narrow = () => innerWidth <= 640;
+const fullLabel = () => document.fullscreenElement ? (narrow() ? "Exit" : "Exit full screen")
+                                                    : (narrow() ? "⛶" : "⛶ Full screen");
+fullBtn.textContent = fullLabel();
+document.addEventListener("fullscreenchange", () => { fullBtn.textContent = fullLabel(); });
+window.addEventListener("resize", () => { fullBtn.textContent = fullLabel(); });
 </script>
 </body></html>"""
