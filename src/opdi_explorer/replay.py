@@ -35,9 +35,9 @@ _NAMES = {
     "ALDT": "Landing (ALDT)", "AIBT": "In-block (AIBT)",
     "first_seen": "First seen", "last_seen": "Last seen",
     "xing-fir": "FIR crossing", "xing-runway-threshold": "Runway threshold",
-    "pms-leg-entry": "Point merge system: leg entered",
-    "pms-leg-exit": "Point merge system: leg left",
-    "pms-merge-point": "Point merge system: merge point",
+    "pms-leg-entry": "Point merge: leg entered",
+    "pms-leg-exit": "Point merge: leg left",
+    "pms-merge-point": "Point merge: merge point",
 }
 
 

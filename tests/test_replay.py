@@ -194,10 +194,10 @@ def test_events_carry_their_brief():
     assert all("brief" in e for e in d["events"])
 
 
-def test_point_merge_system_is_spelled_out():
-    assert replay.label("pms-leg-entry") == "Point merge system: leg entered"
-    assert replay.label("pms-leg-exit") == "Point merge system: leg left"
-    assert replay.label("pms-merge-point") == "Point merge system: merge point"
+def test_point_merge_is_spelled_out():
+    assert replay.label("pms-leg-entry") == "Point merge: leg entered"
+    assert replay.label("pms-leg-exit") == "Point merge: leg left"
+    assert replay.label("pms-merge-point") == "Point merge: merge point"
     assert {"pms-leg-entry", "pms-leg-exit", "pms-merge-point"} <= replay.MILESTONES
 
 
