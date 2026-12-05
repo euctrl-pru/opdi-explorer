@@ -50,3 +50,8 @@ def test_start_shows_the_replay(explorer_cache):
     pages = list(config.STATIC_DIR.glob("replay-*.html"))
     assert len(pages) == 1 and "maplibregl" in pages[0].read_text()
     assert "Step 1 of 5" in all_text(at)
+
+
+def test_start_tip_says_another_day_flies_another_flight(explorer_cache):
+    text = all_text(run_step("start"))
+    assert "pick another day" in text.lower() and "another example flight" in text.lower()
