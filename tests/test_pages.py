@@ -300,5 +300,4 @@ def test_every_track_chart_notes_its_source_and_the_events_theirs(
 def test_the_start_suggests_another_day_for_another_trajectory(
         explorer_cache):
     text = all_text(run_step("start"))
-    assert "Select a different day to see another sample trajectory" in text
-    assert "One flight step" in text
+    assert "pick another day" in text and "another example flight" in text

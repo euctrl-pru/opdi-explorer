@@ -34,16 +34,22 @@ def _row(f) -> None:
         unsafe_allow_html=True)
 
 
+def _part(number: int, title: str, note: str) -> None:
+    """A numbered part of "One flight, in both tables"."""
+    st.markdown(f"<div class='ex-part'><span class='n'>{number}</span>{title}"
+                f"<em>· {html.escape(note)}</em></div>", unsafe_allow_html=True)
+
+
 def _events(day, f, ev) -> None:
     """The example's rows of the events table: drawn, then listed."""
     events = ev.frame
     track = tracks.clean(cache.load_track(config.CACHE_DIR, day,
                                           f["flight_id"]))
+    _part(2, "In the flight events table", f"{len(events)} rows, same flight_id")
     st.markdown(
-        f"**In the flight events table** the same `flight_id` has "
-        f"**{len(events)} rows**. Drawn on the flight's track they fall into "
-        "place: on the ground at each end, the climb, the cruise and the "
-        "descent. Hover a dot for what the event measured.")
+        "Drawn on the flight's track the events fall into place: on the ground "
+        "at each end, the climb, the cruise and the descent. Hover a dot for "
+        "what the event measured.")
     if track is None:
         st.info("No track was saved for this flight: the events alone are "
                 "drawn, joined in time order, which is not the path flown.")
@@ -66,13 +72,6 @@ def _events(day, f, ev) -> None:
             ["k", "k", "", "", "k"])
         st.markdown("The query for this flight's events:")
         st.code(ev.sql, language="sql")
-    with st.container(key="tip"):
-        st.markdown("💡 **Tip:** Select a different day to see another "
-                    "sample trajectory (the day picker is at the top right), "
-                    "or go to the One flight step for a choice of flights "
-                    "each day.")
-        if "flight" in ui.PAGES:
-            st.page_link(ui.PAGES["flight"], label="Go to One flight →")
     st.caption(
         "Why this flight: of the day's flights followed from stand to stand, "
         "with every milestone found once and in its place, it has the most "
@@ -110,9 +109,9 @@ def _replay(day) -> None:
     st.caption("The day's example flight flown again from its track and its flight "
                "events: each event appears where and when it happened. Click the "
                "altitude strip to jump.")
-    with st.container(key="tip_day"):
-        st.markdown("💡 **Tip:** pick another day in the **Day** box above the replay "
-                    "to fly another example flight. Each day has its own.")
+    st.markdown(
+        "<div class='ex-tip'>💡 <b>Tip:</b> pick another day in the <b>Day</b> box "
+        "above the replay to fly another example flight.</div>", unsafe_allow_html=True)
 
 
 def render() -> None:
@@ -150,7 +149,7 @@ def render() -> None:
                 "with a known operator, so there is no example to show.")
     else:
         f = example.frame.iloc[0]
-        st.markdown("**In the flight list** it is one row:")
+        _part(1, "In the flight list", "one row")
         _row(f)
         _events(day, f, ui.ask("flight_events", day, f["flight_id"]))
 

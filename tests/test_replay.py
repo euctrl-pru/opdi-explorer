@@ -229,3 +229,8 @@ def test_page_has_a_phone_layout():
 def test_page_has_a_half_speed_button():
     page = replay.html(replay.flight_data(FLIGHT, _track(), _events()))
     assert '<button data-speed="0.5">0.5×</button>' in page
+
+
+def test_page_shows_the_opdi_logo():
+    page = replay.html(replay.flight_data(FLIGHT, _track(), _events()))
+    assert 'id="logo"' in page and "data:image/png;base64," in page

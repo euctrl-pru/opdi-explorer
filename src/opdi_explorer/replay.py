@@ -281,6 +281,15 @@ def publish(page: str, static_dir: Path) -> str:
     return f"app/static/{name}"
 
 
+#: The OPDI logo in its version for dark backgrounds, shown on the map.
+LOGO = Path(__file__).resolve().parent / "assets" / "opdi-logo-dark.png"
+
+
+def _logo_uri() -> str:
+    import base64
+    return "data:image/png;base64," + base64.b64encode(LOGO.read_bytes()).decode()
+
+
 def html(data: dict, start_speed: int = 1) -> str:
     """The replay page for *data* (see `flight_data`)."""
     payload = json.dumps(data).replace("</", "<\\/")
@@ -292,7 +301,8 @@ def html(data: dict, start_speed: int = 1) -> str:
         .replace("__BASEMAP__", basemap.style("dark-matter")) \
         .replace("__ACCENT__", style.ACCENT) \
         .replace("__GROUPS__", groups) \
-        .replace("__SPEED__", str(int(start_speed)))
+        .replace("__SPEED__", str(int(start_speed))) \
+        .replace("__LOGO__", _logo_uri())
 
 
 _PAGE = r"""<!doctype html>
@@ -305,6 +315,8 @@ _PAGE = r"""<!doctype html>
   #map { position: absolute; inset: 0 0 118px 0; }
   #trail { position: absolute; left: 0; top: 0; width: 100%; height: calc(100% - 118px);
            pointer-events: none; }
+  #logo { position: absolute; left: 20px; bottom: 130px; height: 34px; opacity: .92;
+          pointer-events: none; filter: drop-shadow(0 1px 6px rgba(0,0,0,.6)); }
   .hud { position: absolute; left: 20px; top: 16px; pointer-events: none;
          text-shadow: 0 1px 10px rgba(0,0,0,.8); }
   .kicker { font-size: 11px; letter-spacing: .14em; text-transform: uppercase;
@@ -386,11 +398,13 @@ _PAGE = r"""<!doctype html>
     .ctl { left: 12px; right: 12px; bottom: 8px; gap: 4px; flex-wrap: nowrap; }
     .ctl button { font-size: 11px; padding: 5px 7px; flex: 1 1 auto; }
     .groups { display: none; }
+    #logo { left: 12px; bottom: 142px; height: 22px; }
   }
 </style></head>
 <body>
 <div id="map"></div>
 <canvas id="trail"></canvas>
+<img id="logo" src="__LOGO__" alt="OPDI">
 <div class="hud">
   <div class="kicker">One flight, as it happened · <span id="day"></span></div>
   <div class="call" id="call"></div>

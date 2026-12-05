@@ -83,3 +83,23 @@ def test_static_page_frame_resolves_inside_the_app():
     page = ui.static_frame_html("app/static/replay-x.html")
     assert "app/static/replay-x.html" in page and "/app/static" not in page
     assert "location.replace" in page and "document.baseURI" in page
+
+
+def test_cards_have_a_teal_header_band():
+    css = style.page_css()
+    card = css[css.index(".ex-card {"):css.index("}", css.index(".ex-card {"))]
+    assert "border-top" not in card
+    head = css[css.index(".ex-card h4"):css.index("}", css.index(".ex-card h4"))]
+    assert style.ACCENT in head and "#fff" in head
+
+
+def test_start_shows_one_tip_and_two_numbered_parts(explorer_cache):
+    at = run_step("start")
+    md = [m.value for m in at.markdown]
+    tips = [m for m in md if "<div class='ex-tip'>" in m]
+    assert len(tips) == 1
+    assert "another example flight." in tips[0]
+    assert "One flight" not in tips[0] and "top right" not in tips[0]
+    parts = [m for m in md if "<div class='ex-part'>" in m]
+    assert len(parts) == 2 and "In the flight list" in parts[0] and "In the flight events table" in parts[1]
+    assert not [b for b in at.get("page_link") if "One flight" in str(b.proto)]

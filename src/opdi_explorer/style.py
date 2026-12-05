@@ -122,11 +122,27 @@ def page_css() -> str:
               margin-bottom: 0.1rem; }}
   .ex-lead {{ font-size: 1.12rem; line-height: 1.6; max-width: 60rem;
               margin: 0.2rem 0 1.4rem 0; }}
-  .ex-card {{ border: 1px solid rgba(128,128,128,0.25); border-radius: 12px;
-              padding: 1.1rem 1.3rem; min-height: 9.2rem;
-              margin-bottom: 0.9rem; border-top: 4px solid {ACCENT}; }}
-  .ex-card h4 {{ margin: 0 0 0.35rem 0; padding: 0; }}
-  .ex-card p {{ margin: 0; line-height: 1.55; }}
+  /* Cards: a teal header band, OPDI Explorer's accent. */
+  .ex-card {{ border: 1px solid rgba(0,55,111,0.18); border-radius: 14px;
+              overflow: hidden; min-height: 9.2rem; margin-bottom: 0.9rem;
+              background: #fff; box-shadow: 0 1px 3px rgba(0,55,111,0.08); }}
+  .ex-card h4 {{ background: {ACCENT}; color: #fff; margin: 0; padding: 0.6rem 1.2rem;
+                 font-weight: 700; font-size: 1.05rem; }}
+  .ex-card p {{ margin: 0.85rem 1.2rem 1rem 1.2rem; line-height: 1.55; }}
+  /* A tip: one box of text with an inline link (no Streamlit widgets in it). */
+  .ex-tip {{ background: rgba(0,163,163,0.08); border-left: 4px solid {ACCENT};
+             border-radius: 10px; padding: 0.8rem 1.1rem; margin: 0.4rem 0 1rem 0;
+             line-height: 1.55; color: {NAVY}; }}
+  .ex-tip a {{ color: {NAVY}; font-weight: 700; text-decoration: none;
+               border-bottom: 2px solid {ACCENT}; white-space: nowrap; }}
+  /* The numbered parts of "One flight, in both tables". */
+  .ex-part {{ display: flex; align-items: baseline; gap: 0.7rem; margin: 1.6rem 0 0.4rem 0;
+              font-size: 1.15rem; font-weight: 700; color: {NAVY}; }}
+  .ex-part .n {{ flex: none; width: 1.7rem; height: 1.7rem; border-radius: 50%;
+                 background: {ACCENT}; color: #fff; font-size: 0.95rem;
+                 display: inline-flex; align-items: center; justify-content: center;
+                 transform: translateY(0.15rem); }}
+  .ex-part em {{ font-style: normal; font-weight: 500; opacity: 0.7; font-size: 1rem; }}
   .ex-nums {{ display: flex; flex-wrap: wrap; gap: 0.8rem;
               margin: 0.4rem 0 1.1rem 0; }}
   .ex-numbox {{ flex: 1 1 9rem; border-radius: 12px; padding: 0.8rem 1rem;
