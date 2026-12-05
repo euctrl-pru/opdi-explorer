@@ -8,6 +8,7 @@ browser); `publish` puts it in Streamlit's static folder and returns its URL.
 import datetime as dt
 import hashlib
 import json
+import re
 from pathlib import Path
 from typing import List, Optional
 
@@ -67,7 +68,8 @@ def brief(event, alt=None) -> str:
         return f"{'first' if t == 'first_seen' else 'last'} ADS-B report"
     if t.startswith(("entry-", "exit-")):
         kind = i.get("osm_aeroway") or t.split("-", 1)[1]
-        ref = i.get("osm_ref")
+        # OpenStreetMap names can carry a date note: "P (from 2026-11-26)".
+        ref = re.sub(r"\s*\((from|until|since)[^)]*\)", "", str(i.get("osm_ref") or "")).strip()
         if kind == "parking_position":
             return f"Stand {ref}" if ref else "a stand"
         if kind == "taxiway":
@@ -378,7 +380,8 @@ _PAGE = r"""<!doctype html>
   <canvas id="profile"></canvas>
   <div class="ctl"><button id="play">Pause</button>
     <button data-speed="1">1×</button><button data-speed="2">2×</button><button data-speed="4">4×</button>
-    <button id="again">Restart</button></div>
+    <button id="again">Restart</button>
+    <button id="full" title="Full screen (Esc to leave)">⛶ Full screen</button></div>
   <div class="groups">__GROUPS__</div>
 </div>
 <script>
@@ -556,5 +559,17 @@ document.querySelectorAll("[data-speed]").forEach(b => {
   b.onclick = () => { speed = +b.dataset.speed;
     document.querySelectorAll("[data-speed]").forEach(x => x.classList.toggle("on", x === b)); }; });
 window.addEventListener("resize", drawProfile);
+// Full screen: the frame allows it. Should a browser refuse, open the page in
+// its own tab instead.
+const fullBtn = $("full");
+fullBtn.onclick = () => {
+  if (document.fullscreenElement) { document.exitFullscreen(); return; }
+  const el = document.documentElement;
+  if (el.requestFullscreen) el.requestFullscreen().catch(() => window.open(location.href, "_blank"));
+  else window.open(location.href, "_blank");
+};
+document.addEventListener("fullscreenchange", () => {
+  fullBtn.textContent = document.fullscreenElement ? "Exit full screen" : "⛶ Full screen";
+});
 </script>
 </body></html>"""

@@ -209,3 +209,13 @@ def test_point_merge_briefs():
         "4 min on the leg, then 18 NM direct to IRMAR"
     assert replay.brief(_event("pms-merge-point", {"merge_point": "IRMAR", "closest_nm": 1.24})) == \
         "IRMAR, passed at 1.2 NM"
+
+
+def test_page_has_a_fullscreen_button():
+    page = replay.html(replay.flight_data(FLIGHT, _track(), _events()))
+    assert 'id="full"' in page and "requestFullscreen" in page and "exitFullscreen" in page
+
+
+def test_brief_drops_date_notes_from_osm_names():
+    assert replay.brief(_event("entry-taxiway", {"osm_aeroway": "taxiway",
+                                                 "osm_ref": "P (from 2026-11-26)"})) == "P"
