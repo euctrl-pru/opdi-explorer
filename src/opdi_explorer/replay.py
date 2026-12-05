@@ -265,7 +265,8 @@ def flight_data(flight, track: pd.DataFrame, events: pd.DataFrame) -> dict:
 
 
 def publish(page: str, static_dir: Path) -> str:
-    """Write *page* into Streamlit's static folder; return its URL.
+    """Write *page* into Streamlit's static folder; return its URL, relative to
+    the app (see `ui.static_frame`).
 
     One file per page content (`replay-<hash>.html`), so every day keeps its own
     page and several visitors on different days never remove each other's.
@@ -277,7 +278,7 @@ def publish(page: str, static_dir: Path) -> str:
         tmp = target.with_suffix(".part")
         tmp.write_text(page)
         tmp.replace(target)
-    return f"/app/static/{name}"
+    return f"app/static/{name}"
 
 
 def html(data: dict, start_speed: int = 1) -> str:

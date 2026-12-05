@@ -98,7 +98,7 @@ def test_page_uses_the_keyed_dark_basemap():
 def test_publish_keeps_other_days_pages(tmp_path):
     a = replay.publish("<p>one day</p>", tmp_path)
     b = replay.publish("<p>another day</p>", tmp_path)
-    assert a != b and a.startswith("/app/static/replay-")
+    assert a != b and a.startswith("app/static/replay-")
     assert len(list(tmp_path.glob("replay-*.html"))) == 2
     assert replay.publish("<p>one day</p>", tmp_path) == a
 

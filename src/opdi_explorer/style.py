@@ -39,7 +39,8 @@ ACCENT = "#00a3a3"
 #: The OPDI logo's navy: the step banners.
 NAVY = "#00376f"
 #: Faint event dots of the showcase flights, behind the banner's text.
-BANNER_TEXTURE = "/app/static/banner-events.svg"
+#: Relative to the app: on Streamlit Cloud the app runs under /~/+/.
+BANNER_TEXTURE = "app/static/banner-events.svg"
 TRACK = "#4b5563"
 
 #: Family -> marker shape. Two families of one group never share a shape.

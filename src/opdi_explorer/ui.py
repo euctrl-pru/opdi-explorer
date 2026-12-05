@@ -111,6 +111,27 @@ def logo() -> None:
     st.logo(logo_for(theme), size="large")
 
 
+def static_frame_html(path: str) -> str:
+    """A page that sends its frame on to *path*, a file in Streamlit's static
+    folder given relative to the app ("app/static/x.html").
+
+    Streamlit's iframe takes a URL only from the domain's root ("/app/..."),
+    but on Streamlit Cloud the app runs under /~/+/, and the root shows the
+    hosting page instead. This page is embedded as HTML: its relative URL
+    resolves against the app's own address, wherever the app is served.
+    """
+    import json
+    target = json.dumps(path)
+    return ("<!doctype html><html><head><meta charset='utf-8'><script>"
+            f"location.replace(new URL({target}, document.baseURI).href);"
+            "</script></head><body style='margin:0;background:#07101f'></body></html>")
+
+
+def static_frame(path: str, height: int) -> None:
+    """Show a page from Streamlit's static folder in a frame on the page."""
+    st.iframe(static_frame_html(path), height=height)
+
+
 def presenting() -> bool:
     """Whether presenter mode is on: the queries under the charts are hidden."""
     return bool(st.session_state.get("present", "present" in st.query_params))
@@ -130,7 +151,9 @@ def banner_html(key: str, lead: str, day: Optional[dt.date]) -> str:
     parts = []
     for i, (k, title, _) in enumerate(STEPS):
         state = "done" if i < index else "on" if i == index else "todo"
-        href = ("/" if k == "start" else f"/{k}") + suffix
+        # Relative links: on Streamlit Cloud the app runs under /~/+/, and a
+        # link from the domain's root would open the hosting page in the app.
+        href = ("./" if k == "start" else k) + suffix
         if i:
             parts.append(f"<b class='ex-line{' done' if i <= index else ''}'></b>")
         parts.append(f"<a class='ex-dot {state}' href='{href}' target='_self'>"

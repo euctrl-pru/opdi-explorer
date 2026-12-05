@@ -106,7 +106,7 @@ def _replay(day) -> None:
     events = ui.ask("flight_events", day, f["flight_id"]).frame
     page = replay.html(replay.flight_data(f, track, events),
                        start_speed=1)
-    st.iframe(replay.publish(page, config.STATIC_DIR), height=660)
+    ui.static_frame(replay.publish(page, config.STATIC_DIR), height=660)
     st.caption("The day's example flight flown again from its track and its flight "
                "events: each event appears where and when it happened. Click the "
                "altitude strip to jump.")

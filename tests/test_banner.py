@@ -15,13 +15,16 @@ def test_banner_marks_the_current_step():
     assert "ex-dot done" in html and "ex-dot on" in html and "ex-dot todo" in html
     assert "<h1>Flight events</h1>" in html and "One row is one event." in html
     assert "Step 3 of 5 · 28 Apr 2026" in html
-    assert "href='/flight_list' target='_self'" in html and "href='/' target='_self'" in html
+    # Relative: on Streamlit Cloud the app runs under /~/+/, and a link from the
+    # domain's root would load the hosting page inside the app.
+    assert "href='flight_list' target='_self'" in html and "href='./' target='_self'" in html
+    assert "href='/" not in html
 
 
 def test_banner_links_keep_presenter_mode(monkeypatch):
     monkeypatch.setattr(ui, "presenting", lambda: True)
     html = ui.banner_html("events", "lead", DAY)
-    assert "href='/flight?present'" in html and "href='/?present'" in html
+    assert "href='flight?present'" in html and "href='./?present'" in html
 
 
 def test_banner_wears_opdi_navy_and_teal():
@@ -68,3 +71,15 @@ def test_start_lead_says_worldwide():
     import inspect
     src = inspect.getsource(start.render)
     assert "<b>worldwide</b> <b>flight list</b>" in src
+
+
+
+def test_static_files_are_addressed_relative_to_the_app():
+    css = style.page_css()
+    assert "url('app/static/" in css and "url('/app" not in css
+
+
+def test_static_page_frame_resolves_inside_the_app():
+    page = ui.static_frame_html("app/static/replay-x.html")
+    assert "app/static/replay-x.html" in page and "/app/static" not in page
+    assert "location.replace" in page and "document.baseURI" in page
