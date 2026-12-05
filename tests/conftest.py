@@ -398,6 +398,7 @@ def _serve_cache(root, monkeypatch):
     out = root / "cache"
     build.run(out, log=lambda *_: None)
     monkeypatch.setattr(config, "CACHE_DIR", out)
+    monkeypatch.setattr(config, "STATIC_DIR", root / "static")
     monkeypatch.setattr(config, "RELEASE", None)
     monkeypatch.setattr(config, "TRACKS", None)
     monkeypatch.setattr(read, "_CON", None)

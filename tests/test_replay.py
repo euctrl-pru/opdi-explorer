@@ -1,0 +1,162 @@
+"""The flight replay on the Start page: its data and its page."""
+import pandas as pd
+
+from opdi_explorer import replay
+
+T0 = pd.Timestamp("2026-08-01 16:00:00")
+
+
+def _track():
+    rows = []
+    for i in range(0, 61):  # one point a minute, an hour
+        on_ground = i < 5 or i > 55
+        alt = 0 if on_ground else min(35000, (i - 5) * 2500) if i < 30 else max(0, (55 - i) * 1400)
+        rows.append(dict(event_time=T0 + pd.Timedelta(minutes=i), lat=47.0 - i * 0.1,
+                         lon=8.5 - i * 0.1, altitude_ft=None if on_ground else alt,
+                         speed_kt=0 if on_ground else 400, roc_ft_min=0, on_ground=on_ground))
+    return pd.DataFrame(rows)
+
+
+def _events():
+    def e(minute, type_, lat=None, lon=None, alt=None, info=None):
+        return dict(event_id=minute, type=type_, event_time=T0 + pd.Timedelta(minutes=minute),
+                    lat=lat, lon=lon, altitude_ft=alt, info=info)
+    return pd.DataFrame([
+        e(1, "AOBT"),
+        e(2, "entry-taxiway", 46.8, 8.3),
+        e(5, "ATOT", 46.5, 8.0),
+        e(20, "top-of-climb", 45.0, 6.5, 35000),
+        e(40, "top-of-descent", 43.0, 4.5, 35000),
+        e(56, "ALDT", 41.4, 2.9),
+        e(59, "AIBT"),
+    ])
+
+
+FLIGHT = pd.Series(dict(flight_id="abc_1", flt_id="SWR36K ", adep="LSZH", ades="LPPT",
+                        typecode="BCS3", icao_operator="SWR"))
+
+
+def test_flight_data_times_are_seconds_from_the_first_track_point():
+    d = replay.flight_data(FLIGHT, _track(), _events())
+    assert d["track"]["t"][0] == 0 and d["track"]["t"][-1] == 3600
+    assert len(d["track"]["t"]) == len(d["track"]["lat"]) == len(d["track"]["alt"])
+
+
+def test_ground_altitude_is_zero_not_missing():
+    d = replay.flight_data(FLIGHT, _track(), _events())
+    assert d["track"]["alt"][0] == 0 and None not in d["track"]["alt"]
+
+
+def test_events_without_position_are_placed_on_the_track():
+    d = replay.flight_data(FLIGHT, _track(), _events())
+    aobt = next(e for e in d["events"] if e["type"] == "AOBT")
+    assert aobt["t"] == 60
+    assert abs(aobt["lat"] - 46.9) < 1e-6 and abs(aobt["lon"] - 8.4) < 1e-6
+
+
+def test_milestones_get_a_card_and_taxiways_do_not():
+    events = {e["type"]: e for e in replay.flight_data(FLIGHT, _track(), _events())["events"]}
+    assert events["ATOT"]["card"] and events["top-of-climb"]["card"]
+    assert not events["entry-taxiway"]["card"]
+    assert events["top-of-climb"]["colour"].startswith("#")
+    assert events["top-of-climb"]["text"]  # what the event means, from the catalogue
+
+
+def test_phases_follow_the_milestones():
+    phases = replay.flight_data(FLIGHT, _track(), _events())["phases"]
+    assert [p["name"] for p in phases] == ["Taxi-out", "Climb", "Cruise", "Descent", "Taxi-in"]
+    assert phases[1]["start"] == 300 and phases[1]["end"] == 1200
+
+
+def test_phases_skip_what_is_missing():
+    ev = _events()
+    ev = ev[~ev.type.isin(["top-of-climb", "top-of-descent"])]
+    phases = replay.flight_data(FLIGHT, _track(), ev)["phases"]
+    assert [p["name"] for p in phases] == ["Taxi-out", "Airborne", "Taxi-in"]
+
+
+def test_long_tracks_are_thinned():
+    track = pd.concat([_track()] * 40, ignore_index=True)
+    track["event_time"] = [T0 + pd.Timedelta(seconds=i) for i in range(len(track))]
+    d = replay.flight_data(FLIGHT, track, _events())
+    assert len(d["track"]["t"]) <= replay.MAX_POINTS
+
+
+def test_page_embeds_the_flight_and_cannot_close_its_script():
+    flight = FLIGHT.copy()
+    flight["flt_id"] = "</script><b>x"
+    page = replay.html(replay.flight_data(flight, _track(), _events()))
+    assert "maplibregl" in page and "top-of-climb" in page
+    assert "</script><b>" not in page
+
+
+def test_page_uses_the_keyed_dark_basemap():
+    from opdi_explorer import basemap
+    assert basemap.style("dark-matter") in replay.html(replay.flight_data(FLIGHT, _track(), _events()))
+
+
+def test_publish_keeps_other_days_pages(tmp_path):
+    a = replay.publish("<p>one day</p>", tmp_path)
+    b = replay.publish("<p>another day</p>", tmp_path)
+    assert a != b and a.startswith("/app/static/replay-")
+    assert len(list(tmp_path.glob("replay-*.html"))) == 2
+    assert replay.publish("<p>one day</p>", tmp_path) == a
+
+
+def _parked_then_taxi():
+    """Five minutes parked at the stand, then taxiing at about 15 kt."""
+    rows = []
+    for s in range(0, 900, 10):
+        moving = s >= 300
+        lat = 47.0 + (s - 300) * 15 / 3600 / 60 if moving else 47.0  # 15 kt northwards
+        rows.append(dict(event_time=T0 + pd.Timedelta(seconds=s), lat=lat, lon=8.5,
+                         altitude_ft=None, speed_kt=None, roc_ft_min=None, on_ground=True))
+    return pd.DataFrame(rows)
+
+
+def test_ground_speed_comes_from_the_positions():
+    d = replay.flight_data(FLIGHT, _parked_then_taxi(), _events().iloc[0:0])
+    spd = d["track"]["spd"]
+    assert spd[5] == 0
+    assert 12 <= spd[60] <= 18
+
+
+def test_standing_still_is_flagged_for_fast_forward():
+    d = replay.flight_data(FLIGHT, _parked_then_taxi(), _events().iloc[0:0])
+    assert d["track"]["still"][5] == 1 and d["track"]["still"][60] == 0
+
+
+def test_trajectory_is_cut_five_minutes_before_off_block():
+    events = pd.DataFrame([
+        dict(event_id=1, type="first_seen", event_time=T0 + pd.Timedelta(seconds=20),
+             lat=47.0, lon=8.5, altitude_ft=None, info=None),
+        dict(event_id=2, type="AOBT", event_time=T0 + pd.Timedelta(seconds=400),
+             lat=None, lon=None, altitude_ft=None, info=None)])
+    d = replay.flight_data(FLIGHT, _parked_then_taxi(), events)
+    assert d["track"]["t"][0] == 0 and d["track"]["t"][-1] == 890 - 100
+    assert d["t0"].startswith("2026-08-01T16:01:40")
+    assert [e["type"] for e in d["events"]] == ["AOBT"] and d["events"][0]["t"] == 300
+    assert d["start"] == 0
+
+
+def test_without_off_block_the_cut_is_five_minutes_before_the_aircraft_moves():
+    track = _parked_then_taxi()
+    track["event_time"] = track["event_time"] + pd.Timedelta(minutes=10)  # ...after 15 min parked
+    track = pd.concat([_parked_then_taxi().iloc[:60].assign(lat=47.0), track], ignore_index=True)
+    track = track.drop_duplicates("event_time").sort_values("event_time")
+    d = replay.flight_data(FLIGHT, track, _events().iloc[0:0])
+    first_move = 600 + 300
+    assert d["track"]["t"][-1] == (600 + 890) - (first_move - 300)
+
+
+def test_on_the_ground_a_stale_reported_speed_is_ignored():
+    track = _parked_then_taxi()
+    track["speed_kt"] = 97.7  # carried over from the last airborne report
+    d = replay.flight_data(FLIGHT, track, _events().iloc[0:0])
+    assert d["track"]["spd"][5] == 0 and 12 <= d["track"]["spd"][60] <= 18
+
+
+def test_page_brings_out_the_airport_layout():
+    page = replay.html(replay.flight_data(FLIGHT, _track(), _events()))
+    assert "aeroway-runway" in page and "aeroway-taxiway" in page  # CARTO paints them near-black
+    assert '"aerodrome"' in page or "'aerodrome'" in page

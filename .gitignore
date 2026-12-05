@@ -11,3 +11,6 @@ __pycache__/
 
 # A build in progress, or one that was killed.
 cache.tmp/
+
+# Flight replay pages, written by the Start step at run time.
+static/replay-*.html

@@ -1,0 +1,52 @@
+"""The step banner with the tour's timeline, and presenter mode."""
+import datetime as dt
+
+from streamlit.testing.v1 import AppTest
+
+from opdi_explorer import config, style, ui
+from tests.test_pages import all_text, run_step
+
+DAY = dt.date(2026, 4, 28)
+
+
+def test_banner_marks_the_current_step():
+    html = ui.banner_html("events", "One row is one event.", DAY)
+    assert html.count("class='ex-dot") == 5
+    assert "ex-dot done" in html and "ex-dot on" in html and "ex-dot todo" in html
+    assert "<h1>Flight events</h1>" in html and "One row is one event." in html
+    assert "Step 3 of 5 · 28 Apr 2026" in html
+    assert "href='/flight_list' target='_self'" in html and "href='/' target='_self'" in html
+
+
+def test_banner_links_keep_presenter_mode(monkeypatch):
+    monkeypatch.setattr(ui, "presenting", lambda: True)
+    html = ui.banner_html("events", "lead", DAY)
+    assert "href='/flight?present'" in html and "href='/?present'" in html
+
+
+def test_banner_wears_opdi_navy_and_teal():
+    css = style.page_css()
+    assert style.NAVY == "#00376f" and ".ex-banner" in css and style.NAVY in css
+    assert style.ACCENT in css[css.index(".ex-dot.done"):][:120]
+
+
+def test_presenter_mode_hides_the_queries(explorer_cache):
+    at = AppTest.from_string("from opdi_explorer.steps import flight_list\nflight_list.render()\n",
+                             default_timeout=120)
+    at.session_state["present"] = True
+    at.run()
+    assert not at.exception, [e.value for e in at.exception]
+    assert not [e for e in at.expander if "query" in e.label.lower()]
+
+
+def test_queries_shown_by_default(explorer_cache):
+    at = run_step("flight_list")
+    assert [e for e in at.expander if "query" in e.label.lower()]
+
+
+def test_start_shows_the_replay(explorer_cache):
+    at = run_step("start")
+    assert not at.exception, [e.value for e in at.exception]
+    pages = list(config.STATIC_DIR.glob("replay-*.html"))
+    assert len(pages) == 1 and "maplibregl" in pages[0].read_text()
+    assert "Step 1 of 5" in all_text(at)

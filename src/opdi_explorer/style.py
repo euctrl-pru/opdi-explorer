@@ -36,6 +36,10 @@ NEUTRAL = "#7a7f87"
 
 #: The accent used for single-series charts and for the flight's track.
 ACCENT = "#00a3a3"
+#: The OPDI logo's navy: the step banners.
+NAVY = "#00376f"
+#: Faint event dots of the showcase flights, behind the banner's text.
+BANNER_TEXTURE = "/app/static/banner-events.svg"
 TRACK = "#4b5563"
 
 #: Family -> marker shape. Two families of one group never share a shape.
@@ -175,5 +179,31 @@ def page_css() -> str:
       padding-top: 1px; padding-bottom: 1px; padding-left: 8px;
       color: #333; }}
   .maplibregl-ctrl-attrib-button {{ display: none; }}
+  /* The step banner: OPDI navy, faint event dots, the tour's timeline. */
+  .ex-banner {{ border-radius: 18px; padding: 1.2rem 1.8rem 1.5rem 1.8rem;
+                margin: 0 0 0.5rem 0; color: #fff; overflow: hidden;
+                background: linear-gradient(90deg, {NAVY} 38%, rgba(0,55,111,0.6) 78%,
+                                            rgba(0,55,111,0.4)),
+                            url('{BANNER_TEXTURE}') right center / cover no-repeat, {NAVY}; }}
+  .ex-progress {{ display: flex; align-items: center; margin-bottom: 1.2rem; }}
+  .ex-banner a.ex-dot {{ display: flex; align-items: center; gap: 0.45rem; white-space: nowrap;
+                         color: rgba(255,255,255,0.7); text-decoration: none;
+                         font-size: 0.82rem; font-weight: 600; }}
+  .ex-banner a.ex-dot:hover {{ color: #fff; }}
+  .ex-dot i {{ width: 0.75rem; height: 0.75rem; border-radius: 50%; display: inline-block;
+               border: 2px solid rgba(255,255,255,0.6); }}
+  .ex-dot.done i {{ background: {ACCENT}; border-color: {ACCENT}; }}
+  .ex-banner a.ex-dot.on {{ color: #fff; }}
+  .ex-dot.on i {{ background: #fff; border-color: #fff;
+                  box-shadow: 0 0 0 4px rgba(0,163,163,0.65); }}
+  .ex-line {{ flex: 1; min-width: 1rem; height: 2px; margin: 0 0.6rem;
+              background: rgba(255,255,255,0.25); }}
+  .ex-line.done {{ background: {ACCENT}; }}
+  .ex-kicker {{ font-size: 0.75rem; letter-spacing: 0.14em; text-transform: uppercase;
+                color: #6fdcdc; font-weight: 700; }}
+  .ex-banner h1 {{ color: #fff; font-weight: 800; font-size: 2.5rem; line-height: 1.1;
+                   margin: 0.15rem 0 0.4rem 0; padding: 0; }}
+  .ex-banner p {{ color: rgba(255,255,255,0.88); font-size: 1.08rem; line-height: 1.55;
+                  max-width: 54rem; margin: 0; }}
 </style>
 """

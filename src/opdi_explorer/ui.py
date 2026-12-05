@@ -111,38 +111,70 @@ def logo() -> None:
     st.logo(logo_for(theme), size="large")
 
 
+def presenting() -> bool:
+    """Whether presenter mode is on: the queries under the charts are hidden."""
+    return bool(st.session_state.get("present", "present" in st.query_params))
+
+
+def banner_html(key: str, lead: str, day: Optional[dt.date]) -> str:
+    """The step's banner: the tour's timeline, the step number and day, title, lead.
+
+    Each dot links to its step (the first step is the site root). The links
+    reload the page, so they carry presenter mode along when it is on.
+    """
+    import html
+
+    keys = [k for k, _, _ in STEPS]
+    index = keys.index(key)
+    suffix = "?present" if presenting() else ""
+    parts = []
+    for i, (k, title, _) in enumerate(STEPS):
+        state = "done" if i < index else "on" if i == index else "todo"
+        href = ("/" if k == "start" else f"/{k}") + suffix
+        if i:
+            parts.append(f"<b class='ex-line{' done' if i <= index else ''}'></b>")
+        parts.append(f"<a class='ex-dot {state}' href='{href}' target='_self'>"
+                     f"<i></i>{html.escape(title)}</a>")
+    when = f" · {day:%d %b %Y}" if day else ""
+    return (f"<div class='ex-banner'><div class='ex-progress'>{''.join(parts)}</div>"
+            f"<div class='ex-kicker'>Step {index + 1} of {len(STEPS)}{when}</div>"
+            f"<h1>{html.escape(STEPS[index][1])}</h1><p>{lead}</p></div>")
+
+
 def header(key: str, lead: str) -> Optional[dt.date]:
-    """The step's number, title and lead, and the day picker.
+    """The step's banner, then the day picker and presenter mode.
 
     Returns the chosen day, or stops the page when the release lists none.
     """
-    index = [k for k, _, _ in STEPS].index(key)
-    title = STEPS[index][1]
     st.markdown(style.page_css(), unsafe_allow_html=True)
     logo()
     published = days()
-    left, right = st.columns([4, 1])
-    with left:
-        st.markdown(f"<div class='ex-step'>Step {index + 1} of {len(STEPS)}"
-                    "</div>", unsafe_allow_html=True)
-        st.title(title)
     if not published:
+        st.markdown(banner_html(key, lead, None), unsafe_allow_html=True)
         st.warning("No saved days were found. Build the cache with "
                    "`scripts/build_cache.py`.")
         st.stop()
-    current = st.session_state.get(_DAY_KEY)
-    with right:
-        # The widget has its own key per step: Streamlit forgets a widget's
-        # value when a page does not draw it, so the chosen day is kept in
-        # session state and handed back to each step's picker.
+    # The widget has its own key per step: Streamlit forgets a widget's value
+    # when a page does not draw it, so the chosen day is kept in session state
+    # and handed back to each step's picker. A just-changed picker's value is
+    # read first, so the banner above it already shows the new day.
+    current = st.session_state.get(f"day_{key}", st.session_state.get(_DAY_KEY))
+    if current not in published:
+        current = published[0]
+    st.markdown(banner_html(key, lead, current), unsafe_allow_html=True)
+    _, present, picker = st.columns([4, 1.3, 1.3], vertical_alignment="bottom")
+    with picker:
         day = st.selectbox(
-            "Day", published,
-            index=published.index(current) if current in published else 0,
+            "Day", published, index=published.index(current),
             key=f"day_{key}", format_func=lambda d: f"{d:%d %b %Y}",
             help="Everything on this step is computed from this one day's "
                  "files.")
+    with present:
+        st.session_state["present"] = st.toggle(
+            "Presenter mode", value=presenting(), key=f"present_{key}",
+            help="Hides the queries under the charts, for presenting. "
+                 "Also on with ?present in the address.")
     st.session_state[_DAY_KEY] = day
-    st.markdown(f"<p class='ex-lead'>{lead}</p>", unsafe_allow_html=True)
     return day
 
 
@@ -186,7 +218,10 @@ def chart(fig, result: Optional[data.Result], key: str,
 
 
 def query(result: data.Result, label: str = "Show the query") -> None:
-    """The SQL behind an answer, runnable against the downloaded files."""
+    """The SQL behind an answer, runnable against the downloaded files; hidden
+    in presenter mode."""
+    if presenting():
+        return
     with st.expander(label):
         st.code(result.sql, language="sql")
         st.caption("Runs in DuckDB from the folder that holds the published "

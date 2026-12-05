@@ -9,7 +9,7 @@ import streamlit as st
 
 from opdi_explorer import config
 from opdi_explorer import (cache, catalogue, charts, details, names,
-                           tracks, ui)
+                           replay, tracks, ui)
 
 
 def _when(value) -> str:
@@ -92,6 +92,26 @@ def _release_span(count: int, built) -> str:
     return f"**{count} days** in the release. "
 
 
+def _replay(day) -> None:
+    """The day's example flight flown again, its events popping up as they happen."""
+    example = ui.ask("example_flight", day).frame
+    if example.empty:
+        return
+    f = example.iloc[0]
+    track = tracks.clean(cache.load_track(config.CACHE_DIR, day, f["flight_id"]))
+    if track is None or len(track) < 2:
+        st.info("No track was saved for this day's example flight, so it cannot be "
+                "flown again here.")
+        return
+    events = ui.ask("flight_events", day, f["flight_id"]).frame
+    page = replay.html(replay.flight_data(f, track, events),
+                       start_speed=2 if ui.presenting() else 1)
+    st.iframe(replay.publish(page, config.STATIC_DIR), height=660)
+    st.caption("The day's example flight flown again from its track and its flight "
+               "events: each event appears where and when it happened. Click the "
+               "altitude strip to jump.")
+
+
 def render() -> None:
     day = ui.header(
         "start",
@@ -100,6 +120,7 @@ def render() -> None:
         "researchers and enthusiasts can download: a <b>flight list</b> and a "
         "table of <b>flight events</b>. This tour shows what is in each, what "
         "every event means, and what you can work out from them.")
+    _replay(day)
 
     st.subheader("Two tables, one key")
     left, right = st.columns(2)

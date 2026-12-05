@@ -3,6 +3,11 @@
 # settings menu in the corner.
 toolbarMode = "minimal"
 
+[server]
+# Serves static/ at /app/static/: the banner texture, and the flight replay
+# pages the Start step writes.
+enableStaticServing = true
+
 [browser]
 gatherUsageStats = false
 

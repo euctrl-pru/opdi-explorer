@@ -119,6 +119,10 @@ THREADS = int(os.environ.get("OPDI_EXPLORER_THREADS", "4"))
 CACHE_DIR = Path(os.environ.get("OPDI_EXPLORER_CACHE")
                  or Path(__file__).resolve().parents[2] / "cache")
 
+#: Streamlit serves this folder at /app/static/ (server.enableStaticServing):
+#: the banner texture, and the replay pages the Start step writes.
+STATIC_DIR = Path(__file__).resolve().parents[2] / "static"
+
 
 def track_keys() -> dict:
     """`{"id": ..., "secret": ...}` for the track store, or `{}`.
