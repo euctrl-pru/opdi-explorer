@@ -26,6 +26,7 @@ MILESTONES = {
     "AOBT", "line-up", "take-off-roll", "ATOT", "top-of-climb", "top-of-descent",
     "xing-fir", "holding-start", "holding-end", "go-around",
     "xing-runway-threshold", "ALDT", "runway-vacated", "AIBT",
+    "pms-leg-entry", "pms-leg-exit", "pms-merge-point",
 }
 
 _NAMES = {
@@ -33,6 +34,9 @@ _NAMES = {
     "ALDT": "Landing (ALDT)", "AIBT": "In-block (AIBT)",
     "first_seen": "First seen", "last_seen": "Last seen",
     "xing-fir": "FIR crossing", "xing-runway-threshold": "Runway threshold",
+    "pms-leg-entry": "Point merge system: leg entered",
+    "pms-leg-exit": "Point merge system: leg left",
+    "pms-merge-point": "Point merge system: merge point",
 }
 
 
@@ -91,6 +95,21 @@ def brief(event, alt=None) -> str:
     if t == "holding-start" and i.get("pattern"):
         turns = {"L": "left turns", "R": "right turns"}.get(i.get("direction"), "")
         return ", ".join(x for x in (i["pattern"], turns) if x)
+    if t == "pms-leg-entry":
+        way = {"cw": "clockwise", "ccw": "anticlockwise"}.get(i.get("direction"), "")
+        dist = i.get("leg_distance_nm")
+        parts = [f"{i['merge_point']} leg" if i.get("merge_point") else "leg",
+                 f"{float(dist):.0f} NM" if dist is not None else "", way]
+        return ", ".join(x for x in parts if x)
+    if t == "pms-leg-exit":
+        minutes = f"{float(i.get('duration_s', 0)) / 60:.0f} min on the leg"
+        direct = i.get("direct_to_distance_nm")
+        to = f" to {i['merge_point']}" if i.get("merge_point") else ""
+        return f"{minutes}, then {float(direct):.0f} NM direct{to}" if direct is not None else minutes
+    if t == "pms-merge-point":
+        closest = i.get("closest_nm")
+        near = f"passed at {float(closest):.1f} NM" if closest is not None else ""
+        return ", ".join(x for x in (i.get("merge_point"), near) if x)
     if t == "holding-end" and i.get("circuits") is not None:
         return f"{i['circuits']} circuits, {float(i.get('duration_s', 0)) / 60:.0f} min"
     return ""
@@ -412,14 +431,24 @@ const tc = document.getElementById("trail"), tx = tc.getContext("2d");
 function drawTrail(p) {
   const r = devicePixelRatio, w = tc.width = tc.clientWidth * r, h = tc.height = tc.clientHeight * r;
   tx.clearRect(0, 0, w, h); tx.save(); tx.scale(r, r);
+  // With the camera tilted, a point beyond the horizon projects to a wild spot
+  // on the screen: draw only points that are near the screen and that project
+  // back to where they are, and break the line where the track leaves the view.
+  const W = tc.clientWidth, H = tc.clientHeight;
+  const seen = (lon, lat) => { const q = map.project([lon, lat]);
+    if (!isFinite(q.x) || !isFinite(q.y) || q.x < -W || q.x > 2 * W || q.y < -H || q.y > 2 * H) return null;
+    const back = map.unproject(q);
+    return Math.abs(back.lng - lon) < 0.05 && Math.abs(back.lat - lat) < 0.05 ? q : null; };
   tx.beginPath();
-  for (let i = 0; i <= p.i; i++) { const q = map.project([LON[i], LAT[i]]);
-    if (i) tx.lineTo(q.x, q.y); else tx.moveTo(q.x, q.y); }
-  const here = map.project([p.lon, p.lat]); tx.lineTo(here.x, here.y);
+  let pen = false;
+  for (let i = 0; i <= p.i; i++) { const q = seen(LON[i], LAT[i]);
+    if (!q) { pen = false; continue; }
+    if (pen) tx.lineTo(q.x, q.y); else tx.moveTo(q.x, q.y); pen = true; }
+  const here = map.project([p.lon, p.lat]); if (pen) tx.lineTo(here.x, here.y);
   tx.lineCap = "round"; tx.lineJoin = "round";
   tx.strokeStyle = "rgba(0,163,163,0.35)"; tx.lineWidth = 9; tx.stroke();
   tx.strokeStyle = "__ACCENT__"; tx.lineWidth = 3; tx.stroke();
-  for (let k = 0; k < next; k++) { const e = EV[k], q = map.project([e.lon, e.lat]);
+  for (let k = 0; k < next; k++) { const e = EV[k], q = seen(e.lon, e.lat); if (!q) continue;
     tx.beginPath(); tx.arc(q.x, q.y, e.card ? 7 : 4.5, 0, 2 * Math.PI);
     tx.fillStyle = e.colour; tx.fill();
     tx.lineWidth = e.card ? 2 : 1; tx.strokeStyle = "#fff"; tx.stroke(); }

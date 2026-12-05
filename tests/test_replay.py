@@ -192,3 +192,20 @@ def test_brief_for_airborne_events():
 def test_events_carry_their_brief():
     d = replay.flight_data(FLIGHT, _track(), _events())
     assert all("brief" in e for e in d["events"])
+
+
+def test_point_merge_system_is_spelled_out():
+    assert replay.label("pms-leg-entry") == "Point merge system: leg entered"
+    assert replay.label("pms-leg-exit") == "Point merge system: leg left"
+    assert replay.label("pms-merge-point") == "Point merge system: merge point"
+    assert {"pms-leg-entry", "pms-leg-exit", "pms-merge-point"} <= replay.MILESTONES
+
+
+def test_point_merge_briefs():
+    assert replay.brief(_event("pms-leg-entry", {"merge_point": "IRMAR", "leg_distance_nm": 25.0,
+                                                 "direction": "ccw"})) == "IRMAR leg, 25 NM, anticlockwise"
+    assert replay.brief(_event("pms-leg-exit", {"merge_point": "IRMAR", "duration_s": 245.0,
+                                                "direct_to_distance_nm": 18.3})) == \
+        "4 min on the leg, then 18 NM direct to IRMAR"
+    assert replay.brief(_event("pms-merge-point", {"merge_point": "IRMAR", "closest_nm": 1.24})) == \
+        "IRMAR, passed at 1.2 NM"
