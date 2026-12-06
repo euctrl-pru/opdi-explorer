@@ -292,3 +292,31 @@ def test_the_altitude_strip_holds_its_height_over_a_gap_in_the_track():
     y = h - 4 - 31000 / 40000 * (h - 14)
     assert any(abs(px - x) < 1e-6 and abs(py - y) < 1e-6
                for px, py in out["played"]), out["played"]
+
+
+def test_over_a_gap_the_replay_holds_the_altitude_even_when_thinned():
+    """A long-haul: one report a second up to the ocean, three hours with
+    none, then reports again at a new level. The replay's altitude stays at
+    the old level until the new one is given, also after thinning."""
+    import numpy as np
+
+    rows = []
+    def add(t, alt, ground=False):
+        rows.append(dict(event_time=T0 + pd.Timedelta(seconds=t), lat=47.0 + t / 1e5,
+                         lon=-50.0 + t / 1e5, altitude_ft=None if ground else alt,
+                         speed_kt=0 if ground else 500, roc_ft_min=0,
+                         on_ground=ground))
+    for s in range(0, 3600):
+        add(s, 33000)
+    for s in range(3600 + 3 * 3600, 3600 + 3 * 3600 + 3600):
+        add(s, 35000)
+    track = pd.DataFrame(rows)
+    events = pd.DataFrame([dict(event_id=1, type="xing-fir",
+                                event_time=T0 + pd.Timedelta(hours=2), lat=50.0,
+                                lon=-40.0, altitude_ft=None, info=None)])
+    data = replay.flight_data(FLIGHT, track, events)
+    t, alt = np.array(data["track"]["t"]), np.array(data["track"]["alt"])
+    assert len(t) <= replay.MAX_POINTS + 50
+    before_next = (3600 + 3 * 3600) - 2
+    assert np.interp(before_next, t, alt) == 33000
+    assert np.interp(3600 * 2.5, t, alt) == 33000

@@ -15,7 +15,7 @@ from typing import List, Optional
 import numpy as np
 import pandas as pd
 
-from opdi_explorer import basemap, catalogue, details, names, style
+from opdi_explorer import basemap, catalogue, details, names, style, tracks
 
 #: At most this many track points go into the page.
 MAX_POINTS = 1500
@@ -126,9 +126,16 @@ def _seconds(times, t0) -> np.ndarray:
 
 
 def _thin(frame: pd.DataFrame) -> pd.DataFrame:
+    """At most MAX_POINTS points, evenly spread, plus the points that hold
+    the altitude over a gap (see `tracks.hold_altitude`) and the report on
+    each side of them."""
     if len(frame) <= MAX_POINTS:
         return frame
-    keep = np.unique(np.linspace(0, len(frame) - 1, MAX_POINTS).round().astype(int))
+    keep = np.linspace(0, len(frame) - 1, MAX_POINTS).round().astype(int)
+    if "held" in frame:
+        held = np.flatnonzero(frame["held"].to_numpy(bool))
+        keep = np.concatenate([keep, held, held - 1, held + 1])
+    keep = np.unique(np.clip(keep, 0, len(frame) - 1))
     return frame.iloc[keep]
 
 
@@ -201,6 +208,7 @@ def flight_data(flight, track: pd.DataFrame, events: pd.DataFrame) -> dict:
     """
     track = track.sort_values("event_time").reset_index(drop=True)
     track, events = _cut(track, events)
+    track = tracks.hold_altitude(track, events)
     t0 = pd.Timestamp(track["event_time"].iloc[0])
     full_t = _seconds(track["event_time"], t0)
     alt = track["altitude_ft"].astype(float)
@@ -216,7 +224,8 @@ def flight_data(flight, track: pd.DataFrame, events: pd.DataFrame) -> dict:
     end = float(full_t[-1])
 
     thin = _thin(pd.DataFrame({"t": full_t, "lat": track["lat"], "lon": track["lon"],
-                               "alt": alt, "spd": speed, "still": still}))
+                               "alt": alt, "spd": speed, "still": still,
+                               "held": track["held"] if "held" in track else False}))
 
     out_events, first_at = [], {}
     ev = events.sort_values("event_time").reset_index(drop=True)

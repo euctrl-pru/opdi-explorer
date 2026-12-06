@@ -13,7 +13,7 @@ import pandas as pd
 import plotly.graph_objects as go
 from plotly.subplots import make_subplots
 
-from opdi_explorer import catalogue, details, names, style
+from opdi_explorer import catalogue, details, names, style, tracks
 
 #: A day's runways at one airport beyond this many fold into "Other": six is
 #: the number of hues that can be told apart.
@@ -592,8 +592,11 @@ def flight_profile(track, events):
         return empty("This flight has no track and no event with an altitude.")
     fig = go.Figure()
     if not _none(track):
+        # Over a gap in the track (the ocean) the altitude holds until a new
+        # one is given, instead of ramping from one report to the next.
+        line = tracks.hold_altitude(track, events)
         fig.add_trace(go.Scatter(
-            x=track["event_time"], y=track["altitude_ft"], mode="lines",
+            x=line["event_time"], y=line["altitude_ft"], mode="lines",
             connectgaps=True,       # over altitudes blanked as glitches
             line=dict(width=2, color=style.TRACK), name="OpenSky track",
             hovertemplate="%{x|%H:%M:%S}<br>%{y:,.0f} ft<extra></extra>"))

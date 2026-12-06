@@ -2,6 +2,7 @@
 
 import datetime as dt
 
+import numpy as np
 import pandas as pd
 import pytest
 
@@ -98,3 +99,55 @@ def test_thinning_keeps_both_ends():
 def test_a_short_track_is_not_thinned():
     f = pd.DataFrame({"x": range(50)})
     assert len(tracks.thin(f, 4000)) == 50
+
+
+def _gap_track():
+    """Two reports before the ocean, two after: hours with nothing between."""
+    t0 = pd.Timestamp("2026-08-19 23:00:00")
+    return pd.DataFrame({
+        "event_time": [t0, t0 + pd.Timedelta(seconds=10),
+                       t0 + pd.Timedelta(hours=3),
+                       t0 + pd.Timedelta(hours=3, seconds=10)],
+        "lat": [47.0, 47.1, 52.0, 52.1], "lon": [-50.0, -49.9, -20.0, -19.9],
+        "altitude_ft": [33000.0, 33000.0, 35000.0, 35000.0],
+        "speed_kt": [500.0] * 4, "roc_ft_min": [0.0] * 4,
+        "on_ground": [False] * 4}), t0
+
+
+def _altitude_at(frame, when):
+    seconds = (frame["event_time"] - frame["event_time"].iloc[0]).dt.total_seconds()
+    return float(np.interp((when - frame["event_time"].iloc[0]).total_seconds(),
+                           seconds, frame["altitude_ft"]))
+
+
+def test_over_a_gap_the_altitude_holds_until_a_new_one_is_given():
+    track, t0 = _gap_track()
+    held = tracks.hold_altitude(track)
+    # Halfway across, and a second before the next report: still 33,000 ft.
+    assert _altitude_at(held, t0 + pd.Timedelta(hours=1, minutes=30)) == 33000
+    assert _altitude_at(held, t0 + pd.Timedelta(hours=3) - pd.Timedelta(seconds=1)) \
+        == 33000
+    assert _altitude_at(held, t0 + pd.Timedelta(hours=3)) == 35000
+
+
+def test_an_event_in_the_gap_gives_the_new_altitude():
+    track, t0 = _gap_track()
+    events = pd.DataFrame({
+        "event_time": [t0 + pd.Timedelta(hours=1), t0 + pd.Timedelta(hours=2)],
+        "type": ["level-start", "xing-fir"],
+        "altitude_ft": [34000.0, None]})
+    held = tracks.hold_altitude(track, events)
+    assert _altitude_at(held, t0 + pd.Timedelta(minutes=59)) == 33000
+    assert _altitude_at(held, t0 + pd.Timedelta(hours=1)) == 34000
+    assert _altitude_at(held, t0 + pd.Timedelta(hours=2, minutes=30)) == 34000
+
+
+def test_the_held_points_follow_the_path_and_short_gaps_are_left_alone():
+    track, t0 = _gap_track()
+    held = tracks.hold_altitude(track)
+    seconds = (held["event_time"] - t0).dt.total_seconds()
+    lat = np.interp(seconds, (track["event_time"] - t0).dt.total_seconds(), track["lat"])
+    assert np.allclose(held["lat"], lat)
+    assert held["event_time"].is_monotonic_increasing
+    short = track.iloc[:2]
+    assert len(tracks.hold_altitude(short)) == 2

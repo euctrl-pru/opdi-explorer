@@ -124,3 +124,23 @@ def test_hours_with_nothing_are_drawn_as_zero_not_left_out():
     f = pd.DataFrame({"hour": [3, 7], "flights": [5, 9]})
     fig = charts.bar_by_hour(f, "flights", "flights")
     assert len(fig.data[0].x) == 24 and sum(fig.data[0].y) == 14
+
+
+def test_the_profile_holds_the_altitude_over_a_gap_in_the_track():
+    """Three hours over the ocean with no report: the line stays at the last
+    level until the event that gives a new one, not a slow ramp."""
+    import numpy as np
+
+    track = pd.DataFrame({
+        "event_time": [T, T + dt.timedelta(seconds=10), T + dt.timedelta(hours=3),
+                       T + dt.timedelta(hours=3, seconds=10)],
+        "lat": [47.0, 47.1, 52.0, 52.1], "lon": [-50.0, -49.9, -20.0, -19.9],
+        "altitude_ft": [33000.0, 33000.0, 35000.0, 35000.0]})
+    events = pd.DataFrame({"type": ["level-start"],
+                           "event_time": [T + dt.timedelta(hours=2)],
+                           "lat": [50.0], "lon": [-30.0], "altitude_ft": [34000.0]})
+    line = charts.flight_profile(track, events).data[0]
+    x = (pd.to_datetime(pd.Series(line.x)) - T).dt.total_seconds().to_numpy()
+    y = np.array(line.y, dtype=float)
+    assert np.interp(3600, x, y) == 33000
+    assert np.interp(2.5 * 3600, x, y) == 34000

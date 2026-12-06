@@ -198,3 +198,72 @@ def clean(frame: Optional[pd.DataFrame]) -> Optional[pd.DataFrame]:
         out = out.copy()
         out.loc[off_alt, "altitude_ft"] = np.nan
     return out
+
+
+#: A stretch longer than this without a report is a gap in the track: over
+#: the ocean, out of reach of any receiver, it can last hours.
+GAP_S = 120
+
+
+def hold_altitude(frame: Optional[pd.DataFrame],
+                  events: Optional[pd.DataFrame] = None
+                  ) -> Optional[pd.DataFrame]:
+    """The track with its altitude held across gaps, for drawing.
+
+    Drawn as is, a gap in the track is one straight line from the last report
+    to the next: a slow climb or descent over hours that never happened. The
+    aircraft is taken to stay at the last altitude given until a new one is
+    given: by the next report, or by an event in the gap that has an altitude
+    (a level-off, a FIR crossing). Points are added on the straight line
+    between the reports, so the path drawn is unchanged; they are marked
+    `held`, so that thinning can keep them.
+    """
+    if frame is None or len(frame) < 2:
+        return frame
+    out = frame.sort_values("event_time").reset_index(drop=True)
+    times = pd.to_datetime(out["event_time"])
+    alt = out["altitude_ft"].astype(float)
+    step = pd.Timedelta(seconds=1)
+    added = []
+    for i in np.flatnonzero(times.diff().dt.total_seconds().to_numpy() > GAP_S):
+        start, end = times.iloc[i - 1], times.iloc[i]
+        level = alt.iloc[:i].dropna()
+        if level.empty:
+            continue
+        level = float(level.iloc[-1])
+        changes = []
+        if events is not None and len(events):
+            e = events.dropna(subset=["altitude_ft"])
+            e = e[(pd.to_datetime(e["event_time"]) > start + step)
+                  & (pd.to_datetime(e["event_time"]) < end - step)]
+            for when, value in sorted(zip(pd.to_datetime(e["event_time"]),
+                                          e["altitude_ft"].astype(float))):
+                changes.append((when - step, level))
+                changes.append((when, value))
+                level = value
+        changes.append((end - step, level))
+        added += changes
+    if not added:
+        return out.assign(held=out["held"].fillna(False).astype(bool)
+                          if "held" in out else False)
+    extra = pd.DataFrame({"event_time": [w for w, _ in added],
+                          "altitude_ft": [a for _, a in added], "held": True})
+    base = (times - times.iloc[0]).dt.total_seconds().to_numpy()
+    at = (extra["event_time"] - times.iloc[0]).dt.total_seconds().to_numpy()
+    for column in out.columns:
+        if column in ("event_time", "altitude_ft", "held"):
+            continue
+        if column == "lon":
+            extra[column] = np.interp(at, base, np.unwrap(
+                np.radians(out[column].astype(float))))
+            extra[column] = (np.degrees(extra[column]) + 180) % 360 - 180
+        elif pd.api.types.is_numeric_dtype(out[column]) \
+                and not pd.api.types.is_bool_dtype(out[column]):
+            extra[column] = np.interp(at, base, out[column].astype(float))
+        else:
+            extra[column] = out[column].iloc[
+                np.searchsorted(base, at, side="right") - 1].to_numpy()
+    out = out.assign(held=out["held"].fillna(False).astype(bool)
+                     if "held" in out else False)
+    return (pd.concat([out, extra], ignore_index=True)
+            .sort_values("event_time", kind="stable").reset_index(drop=True))
