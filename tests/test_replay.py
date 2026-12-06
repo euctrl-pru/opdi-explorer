@@ -242,3 +242,53 @@ def test_page_works_full_screen_on_phones():
     assert "@media (max-height: 480px)" in page          # phones held sideways
     assert "webkitRequestFullscreen" in page               # older Safari
     assert "window.self !== window.top" in page            # no button where it cannot help
+
+
+def _drawn_profile(times, alts, playhead):
+    """Runs the page's own altitude-strip code in Node with a canvas that
+    records each point drawn, and returns those of the played part."""
+    import json
+    import re
+    import shutil
+    import subprocess
+
+    import pytest
+
+    if not shutil.which("node"):
+        pytest.skip("needs Node to run the page's script")
+    page = replay.html(replay.flight_data(FLIGHT, _track(), _events()))
+    at = re.search(r"function at\(time\) \{.*?\n\}", page, re.S).group(0)
+    idx = re.search(r"function idx\(time\) \{.*?\n\}|const idx = .*?;\n", page,
+                    re.S).group(0)
+    draw = re.search(r"function drawProfile\(\) \{.*?\n\}", page, re.S).group(0)
+    script = f"""
+const T = {json.dumps(times)}, ALT = {json.dumps(alts)};
+const LAT = T.map(() => 50), LON = T.map(() => 0), SPD = T.map(() => 400);
+const END = T[T.length - 1], MAXALT = 40000, EV = [], devicePixelRatio = 1;
+let t = {playhead};
+const fills = []; let path = [];
+const cx = {{ clearRect() {{}}, beginPath() {{ path = []; }},
+  moveTo(x, y) {{ path.push([x, y]); }}, lineTo(x, y) {{ path.push([x, y]); }},
+  closePath() {{}}, fill() {{ fills.push(path); }}, fillRect() {{}} }};
+const cv = {{ clientWidth: 1000, clientHeight: 100 }};
+{idx}
+{at}
+{draw}
+drawProfile();
+console.log(JSON.stringify({{ played: fills[1], w: cv.width, h: cv.height }}));
+"""
+    out = json.loads(subprocess.run(["node", "-e", script], capture_output=True,
+                                    text=True, check=True).stdout)
+    return out
+
+
+def test_the_altitude_strip_holds_its_height_over_a_gap_in_the_track():
+    """Over the ocean the track has no reports for hours. The played part of
+    the strip must reach the playhead at the altitude flown there, not slope
+    down to zero from the last report."""
+    out = _drawn_profile([0, 100, 10000, 10100], [30000, 30000, 32000, 0], 5050)
+    w, h = out["w"], out["h"]
+    x = 5050 / 10100 * w
+    y = h - 4 - 31000 / 40000 * (h - 14)
+    assert any(abs(px - x) < 1e-6 and abs(py - y) < 1e-6
+               for px, py in out["played"]), out["played"]

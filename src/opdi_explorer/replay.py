@@ -598,7 +598,11 @@ function drawProfile() {
   cx.clearRect(0, 0, w, h);
   const area = (upto, fill) => { cx.beginPath(); cx.moveTo(0, h);
     for (let i = 0; i < T.length && T[i] <= upto; i++) cx.lineTo(X(T[i]), Y(ALT[i]));
-    cx.lineTo(X(Math.min(upto, END)), h); cx.closePath(); cx.fillStyle = fill; cx.fill(); };
+    // Up to the playhead at the altitude flown there: over a gap in the track
+    // (the ocean) the last report can be hours back.
+    const end = Math.min(upto, END);
+    cx.lineTo(X(end), Y(at(end).alt)); cx.lineTo(X(end), h);
+    cx.closePath(); cx.fillStyle = fill; cx.fill(); };
   area(END, "rgba(255,255,255,0.08)"); area(t, "rgba(0,163,163,0.55)");
   EV.forEach(e => { cx.fillStyle = e.colour; cx.globalAlpha = e.t <= t ? 1 : 0.35;
     cx.fillRect(X(e.t) - devicePixelRatio, 0, 2 * devicePixelRatio, e.card ? 9 * devicePixelRatio : 5 * devicePixelRatio); });
