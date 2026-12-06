@@ -234,3 +234,11 @@ def test_page_has_a_half_speed_button():
 def test_page_shows_the_opdi_logo():
     page = replay.html(replay.flight_data(FLIGHT, _track(), _events()))
     assert 'id="logo"' in page and "data:image/png;base64," in page
+
+
+def test_page_works_full_screen_on_phones():
+    page = replay.html(replay.flight_data(FLIGHT, _track(), _events()))
+    assert '<meta name="viewport" content="width=device-width, initial-scale=1">' in page
+    assert "@media (max-height: 480px)" in page          # phones held sideways
+    assert "webkitRequestFullscreen" in page               # older Safari
+    assert "window.self !== window.top" in page            # no button where it cannot help

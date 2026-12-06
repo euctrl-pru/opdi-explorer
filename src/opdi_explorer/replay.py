@@ -307,6 +307,7 @@ def html(data: dict, start_speed: int = 1) -> str:
 
 _PAGE = r"""<!doctype html>
 <html><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <script src="__MAPLIBRE__.js"></script>
 <link href="__MAPLIBRE__.css" rel="stylesheet">
 <style>
@@ -399,6 +400,36 @@ _PAGE = r"""<!doctype html>
     .ctl button { font-size: 11px; padding: 5px 7px; flex: 1 1 auto; }
     .groups { display: none; }
     #logo { left: 12px; bottom: 142px; height: 22px; }
+  }
+  /* Phones held sideways (also full screen): a compact layout. Never matches the
+     desktop page, whose frame is 660 px tall. */
+  @media (max-height: 480px) {
+    #map, #trail { bottom: 96px; }
+    #trail { height: calc(100% - 96px); }
+    .hud { left: 14px; top: 8px; }
+    .kicker { font-size: 9px; letter-spacing: .1em; }
+    .call { font-size: 20px; }
+    .route { font-size: 11.5px; }
+    .meta { display: none; }
+    .gauges { right: 14px; top: 8px; }
+    .clock { font-size: 22px; }
+    .clock small { font-size: 10px; }
+    .read { font-size: 12px; margin-top: 2px; }
+    #feed { left: 14px; top: 74px; width: 300px; gap: 3px; }
+    .item { font-size: 11px; padding: 3px 7px; }
+    .item:nth-child(n+4) { display: none; }
+    #card { right: 14px; top: 62px; width: 270px; padding: 8px 12px 9px 16px; }
+    #card .name { font-size: 16px; }
+    #card .text { font-size: 12px; margin-top: 4px; }
+    #card .detail, #card .when { font-size: 11.5px; }
+    .bottom { height: 96px; }
+    #phases { margin: 5px 14px 0; height: 16px; }
+    #phases div { font-size: 9.5px; line-height: 16px; }
+    #profile { margin: 3px 14px 0; width: calc(100% - 28px); height: 30px; }
+    .ctl { left: 14px; bottom: 6px; }
+    .ctl button { font-size: 11px; padding: 3px 8px; }
+    .groups { display: none; }
+    #logo { left: 14px; bottom: 104px; height: 22px; }
   }
 </style></head>
 <body>
@@ -607,14 +638,22 @@ window.addEventListener("resize", drawProfile);
 // Full screen: the frame allows it. Should a browser refuse, open the page in
 // its own tab instead.
 const fullBtn = $("full");
+// iPhones have no full screen for pages: there the button opens the replay in a
+// tab of its own, and in that tab, where it can do nothing more, it is hidden.
+const root = document.documentElement;
+const goFull = root.requestFullscreen || root.webkitRequestFullscreen;
+const framed = window.self !== window.top;
+if (!goFull && !framed) fullBtn.style.display = "none";
 fullBtn.onclick = () => {
-  if (document.fullscreenElement) { document.exitFullscreen(); return; }
-  const el = document.documentElement;
-  if (el.requestFullscreen) el.requestFullscreen().catch(() => window.open(location.href, "_blank"));
-  else window.open(location.href, "_blank");
+  const fullEl = document.fullscreenElement || document.webkitFullscreenElement;
+  if (fullEl) { (document.exitFullscreen || document.webkitExitFullscreen).call(document); return; }
+  if (!goFull) { window.open(location.href, "_blank"); return; }
+  const asked = goFull.call(root);
+  if (asked && asked.catch) asked.catch(() => window.open(location.href, "_blank"));
 };
+document.addEventListener("webkitfullscreenchange", () => { fullBtn.textContent = fullLabel(); });
 const narrow = () => innerWidth <= 640;
-const fullLabel = () => document.fullscreenElement ? (narrow() ? "Exit" : "Exit full screen")
+const fullLabel = () => (document.fullscreenElement || document.webkitFullscreenElement) ? (narrow() ? "Exit" : "Exit full screen")
                                                     : (narrow() ? "⛶" : "⛶ Full screen");
 fullBtn.textContent = fullLabel();
 document.addEventListener("fullscreenchange", () => { fullBtn.textContent = fullLabel(); });
