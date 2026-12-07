@@ -108,6 +108,78 @@ def _save_track(root: Path, when: dt.date, row, log: Callable) -> None:
         log(f"  no track for {fid}: {reason}")
 
 
+#: Between continents, a gap in the air (the ocean) shorter than this is
+#: fine: the first good candidate under it is kept. When every good one has a
+#: longer gap, the one with the shortest is.
+EXAMPLE_MAX_OCEAN_GAP_S = 2 * 3600
+
+#: Between continents, the longest gap allowed while taxiing: the hubs
+#: long-haul flights use often have stretches of two or three minutes with
+#: no report on the ground.
+EXAMPLE_OCEAN_GROUND_GAP_S = 180
+
+
+def _choose_example(root: Path, when: dt.date, result: data.Result,
+                    log: Callable) -> data.Result:
+    """The day's example: of the candidates `data.example_flight` found, best
+    first, the first whose track makes a good demo (`tracks.demo_problems`);
+    its track is saved. Without a track store, or for a pinned day, the first
+    candidate as it is.
+
+    Between continents a gap in the air is allowed, and a short one preferred
+    (see `EXAMPLE_MAX_OCEAN_GAP_S`), and so is a longer gap while taxiing
+    (`EXAMPLE_OCEAN_GROUND_GAP_S`). When no candidate's track is good, the
+    one with the fewest problems is kept -- of those, the one with the
+    shortest gap on the ground -- and why is logged.
+    """
+    frame = result.frame
+    if frame.empty or not config.TRACKS or when in data.PINNED_EXAMPLES:
+        return data.Result(frame.head(1), result.sql)
+    ocean = data.intercontinental(when)
+    good, scored, fetched = [], [], {}
+    for i, row in frame.reset_index(drop=True).iterrows():
+        fid = str(row["flight_id"])
+        try:
+            track = (cache.load_track(root, when, fid)
+                     if cache._track_path(root, when, fid).exists()
+                     else tracks.thin(tracks.fetch(
+                         row["icao24"], row["first_seen"], row["last_seen"])))
+        except tracks.TrackUnavailable:
+            track = None
+        fetched[i] = track
+        problems = tracks.demo_problems(
+            track, row, max_air_gap_s=None if ocean else tracks.DEMO_AIR_GAP_S,
+            max_ground_gap_s=(EXAMPLE_OCEAN_GROUND_GAP_S if ocean
+                              else tracks.DEMO_GROUND_GAP_S))
+        # Ties between flawed tracks go to the one that shows the taxi best.
+        scored.append((len(problems),
+                       tracks.longest_ground_gap_s(track, row) if problems
+                       else 0.0, i))
+        if problems:
+            log(f"  example candidate {fid} ({str(row.get('flt_id', '')).strip()}"
+                f" {row.get('adep', '')}-{row.get('ades', '')}) left out: "
+                f"{'; '.join(problems)}")
+            continue
+        gap = tracks.longest_air_gap_s(track, row) if ocean else 0.0
+        good.append((gap, i))
+        if not ocean or gap <= EXAMPLE_MAX_OCEAN_GAP_S:
+            break
+    if good:
+        chosen = (good[-1][1] if not ocean or good[-1][0] <= EXAMPLE_MAX_OCEAN_GAP_S
+                  else min(good)[1])
+    else:
+        chosen = min(scored)[2]
+        log(f"  no candidate's track makes a good demo; keeping the one with "
+            f"the fewest problems")
+    row = frame.iloc[chosen]
+    if fetched.get(chosen) is not None and not cache._track_path(
+            root, when, str(row["flight_id"])).exists():
+        cache.save_track(root, when, str(row["flight_id"]), fetched[chosen])
+    log(f"  example: {str(row.get('flt_id', '')).strip()} "
+        f"{row.get('adep', '')}-{row.get('ades', '')}")
+    return data.Result(frame.iloc[[chosen]].reset_index(drop=True), result.sql)
+
+
 def _example_ids(root: Path, when: dt.date) -> set:
     """The day's example flight, as a set: empty when it has none saved."""
     try:
@@ -149,7 +221,9 @@ def day(root: Path, when: dt.date, log: Callable) -> int:
     for airport in answers["runway_airports"].frame["airport"]:
         ask("runway_use", str(airport))
 
-    example = answers["example_flight"].frame
+    chosen = _choose_example(root, when, answers["example_flight"], log)
+    cache.save(root, "example_flight", (when,), {}, chosen)
+    example = chosen.frame
     if not example.empty:
         ask("flight_events", str(example.iloc[0]["flight_id"]))
         _save_track(root, when, example.iloc[0], log)
@@ -275,7 +349,10 @@ def refresh(out: Path, names, log: Callable = print) -> dict:
                     for t in types:
                         ask(name, t)
             if "example_flight" in names:
-                example = cache.load(tmp, "example_flight", (when,), {}).frame
+                chosen = _choose_example(tmp, when, cache.load(
+                    tmp, "example_flight", (when,), {}), log)
+                cache.save(tmp, "example_flight", (when,), {}, chosen)
+                example = chosen.frame
                 if not example.empty:
                     ask("flight_events", str(example.iloc[0]["flight_id"]))
                     _save_track(tmp, when, example.iloc[0], log)

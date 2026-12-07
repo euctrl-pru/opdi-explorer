@@ -26,7 +26,13 @@ def base() -> str:
 
 
 def day_file(kind: str, day: dt.date) -> str:
-    return f"{base()}/{kind}/{kind}_{day:%Y%m%d}.parquet"
+    """Where *day*'s *kind* file is, for `read_parquet`.
+
+    The release keeps a day's file in a partition folder
+    (`flight_list/year=2026/dof=2026-08-01/flight_list_20260801.parquet`);
+    earlier it was straight in `flight_list/`. The `**` finds it in either.
+    """
+    return f"{base()}/{kind}/**/{kind}_{day:%Y%m%d}.parquet"
 
 
 def catalogue() -> pd.DataFrame:

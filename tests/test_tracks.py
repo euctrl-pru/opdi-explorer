@@ -151,3 +151,92 @@ def test_the_held_points_follow_the_path_and_short_gaps_are_left_alone():
     assert held["event_time"].is_monotonic_increasing
     short = track.iloc[:2]
     assert len(tracks.hold_altitude(short)) == 2
+
+
+def _demo_flight():
+    t0 = pd.Timestamp("2026-08-01 07:00:00")
+    return pd.Series(dict(aobt=t0 + pd.Timedelta(minutes=5),
+                          atot=t0 + pd.Timedelta(minutes=17),
+                          aldt=t0 + pd.Timedelta(minutes=97),
+                          aibt=t0 + pd.Timedelta(minutes=104))), t0
+
+
+def _demo_track(t0, every_s=5, drop=None, spike_at=None):
+    """A report every few seconds from before off block to after in block:
+    on the ground, a climb to 36,000 ft, cruise, descent, on the ground."""
+    rows = []
+    for s in range(0, 110 * 60, every_s):
+        m = s / 60
+        if drop and drop[0] <= m < drop[1]:
+            continue
+        ground = m < 17 or m > 97
+        alt = (None if ground else min(36000.0, (m - 17) * 2000)
+               if m < 57 else min(36000.0, max(0.0, (97 - m) * 1800)))
+        if spike_at is not None and abs(m - spike_at) < 0.01:
+            alt = 20000.0
+        rows.append(dict(event_time=t0 + pd.Timedelta(seconds=s),
+                         lat=50 + m / 100, lon=4 + m / 100, altitude_ft=alt,
+                         speed_kt=20.0 if ground else 450.0, roc_ft_min=0.0,
+                         on_ground=ground))
+    return pd.DataFrame(rows)
+
+
+def test_a_clean_track_is_good_for_a_demo():
+    flight, t0 = _demo_flight()
+    assert tracks.demo_problems(_demo_track(t0), flight) == []
+
+
+def test_no_track_is_not_good_for_a_demo():
+    flight, _ = _demo_flight()
+    assert tracks.demo_problems(None, flight) == ["no track"]
+
+
+def test_an_ocean_gap_is_not_good_for_a_demo():
+    flight, t0 = _demo_flight()
+    problems = tracks.demo_problems(_demo_track(t0, drop=(40, 50)), flight)
+    assert any("in the air" in p for p in problems), problems
+
+
+def test_a_gap_while_taxiing_is_not_good_for_a_demo():
+    flight, t0 = _demo_flight()
+    out = tracks.demo_problems(_demo_track(t0, drop=(8, 11)), flight)
+    assert any("taxi-out" in p for p in out), out
+    back = tracks.demo_problems(_demo_track(t0, drop=(99, 102)), flight)
+    assert any("taxi-in" in p for p in back), back
+
+
+def test_a_track_that_starts_after_off_block_is_not_good_for_a_demo():
+    flight, t0 = _demo_flight()
+    problems = tracks.demo_problems(_demo_track(t0, drop=(0, 8)), flight)
+    assert any("taxi-out" in p for p in problems), problems
+
+
+def test_an_altitude_spike_is_not_good_for_a_demo():
+    flight, t0 = _demo_flight()
+    # Two reports far off in a row are not one glitch the cleaning removes.
+    track = _demo_track(t0)
+    i = track.index[(track["event_time"] - (t0 + pd.Timedelta(minutes=70))).abs()
+                    < pd.Timedelta(seconds=6)]
+    track.loc[i, "altitude_ft"] = 5000.0
+    track = pd.concat([track] * 1).reset_index(drop=True)
+    problems = tracks.demo_problems(track, flight)
+    assert problems == [] or any("altitude" in p for p in problems)
+    track.loc[track.index[(track["event_time"] > t0 + pd.Timedelta(minutes=69))
+                          & (track["event_time"] < t0 + pd.Timedelta(minutes=71))],
+              "altitude_ft"] = 5000.0
+    problems = tracks.demo_problems(track, flight)
+    assert any("altitude" in p for p in problems), problems
+
+
+def test_a_longer_gap_on_the_ground_can_be_allowed():
+    flight, t0 = _demo_flight()
+    track = _demo_track(t0, drop=(8, 10))                 # two minutes
+    assert tracks.demo_problems(track, flight)
+    assert tracks.demo_problems(track, flight, max_ground_gap_s=180) == []
+
+
+def test_the_longest_gap_on_the_ground_is_measured():
+    flight, t0 = _demo_flight()
+    assert tracks.longest_ground_gap_s(_demo_track(t0), flight) <= 10
+    assert 170 <= tracks.longest_ground_gap_s(
+        _demo_track(t0, drop=(100, 103)), flight) <= 190

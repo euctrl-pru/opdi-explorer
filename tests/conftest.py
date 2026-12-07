@@ -182,6 +182,14 @@ def build_release(root, with_point_merge=True):
         _event(h1, 22, "exit-taxiway", 117,
                {"osm_aeroway": "taxiway", "osm_ref": "A", "osm_airport": "EGLL",
                 "opdi_time_in_use_s": 180}, lat=51.468, lon=-0.448, alt=None),
+        # It left the apron at Frankfurt before its first taxiway, and
+        # entered Heathrow's after its last.
+        _event(h1, 23, "exit-apron", 2.5,
+               {"osm_aeroway": "apron", "osm_airport": "EDDF",
+                "opdi_time_in_use_s": 1830}, lat=50.03, lon=8.565, alt=None),
+        _event(h1, 24, "entry-apron", 118,
+               {"osm_aeroway": "apron", "osm_airport": "EGLL",
+                "opdi_time_in_use_s": 120}, lat=51.469, lon=-0.449, alt=None),
     ]
     # G1: a go-around at Heathrow, then a landing found the legacy way.
     ev += [
@@ -314,6 +322,17 @@ def _no_real_cache(tmp_path_factory, monkeypatch):
     result."""
     monkeypatch.setattr(config, "CACHE_DIR",
                         tmp_path_factory.mktemp("no_cache"))
+
+
+@pytest.fixture(autouse=True)
+def _fixture_day_is_continental(monkeypatch):
+    """The test release's busiest day, 28 April, is even, so its example
+    would fly between continents (`data.intercontinental`); its flights are
+    built around a European one. That day alone is taken as a day for a
+    flight within one continent."""
+    real = data.intercontinental
+    monkeypatch.setattr(data, "intercontinental",
+                        lambda day: False if day == DAY else real(day))
 
 
 def _point_at(monkeypatch, root):

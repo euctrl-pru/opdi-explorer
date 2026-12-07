@@ -274,8 +274,8 @@ def test_the_start_keeps_every_event_of_the_example_in_one_block(
     block = [e for e in at.expander if e.label == "See all flight events"]
     assert len(block) == 1
     inside = "\n".join(str(m.value) for m in block[0].markdown)
-    assert "22 rows" in inside                       # H1's events, all of them
-    assert inside.count("<tr>") == 22 + 1            # and the header
+    assert "24 rows" in inside                       # H1's events, all of them
+    assert inside.count("<tr>") == 24 + 1            # and the header
     # What each event measured, as in the hovers.
     assert "runway 25R at Frankfurt am Main (EDDF)" in inside
     assert "taxiway N at Frankfurt am Main (EDDF)" in inside

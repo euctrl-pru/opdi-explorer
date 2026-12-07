@@ -267,3 +267,105 @@ def hold_altitude(frame: Optional[pd.DataFrame],
                      if "held" in out else False)
     return (pd.concat([out, extra], ignore_index=True)
             .sort_values("event_time", kind="stable").reset_index(drop=True))
+
+
+#: Longest stretch without a report while taxiing, in seconds, for a track
+#: to show the taxi well.
+DEMO_GROUND_GAP_S = 90
+
+#: How far before off block the track must start, and after in block end.
+DEMO_EDGE_S = 60
+
+#: Longest stretch without a report in the air, for a track that crosses no
+#: ocean.
+DEMO_AIR_GAP_S = 120
+
+#: Fastest believable climb or descent over half a minute, in ft/min: past
+#: it, what is left after cleaning is a glitch.
+DEMO_MAX_RATE_FT_MIN = 7000
+
+
+def _span(t: pd.Series, start, end) -> pd.Series:
+    return t[(t >= start) & (t <= end)]
+
+
+def longest_air_gap_s(frame: Optional[pd.DataFrame], flight) -> float:
+    """The longest stretch without a report between take-off and landing."""
+    if frame is None or frame.empty:
+        return float("inf")
+    t = pd.to_datetime(frame["event_time"]).sort_values()
+    air = pd.concat([pd.Series([pd.Timestamp(flight["atot"])]),
+                     _span(t, flight["atot"], flight["aldt"]),
+                     pd.Series([pd.Timestamp(flight["aldt"])])])
+    return float(air.diff().dt.total_seconds().max())
+
+
+def longest_ground_gap_s(frame: Optional[pd.DataFrame], flight) -> float:
+    """The longest stretch without a report while taxiing out or in,
+    counting from off block to the first report and from the last to in
+    block."""
+    if frame is None or frame.empty:
+        return float("inf")
+    t = pd.to_datetime(frame["event_time"]).sort_values()
+    worst = 0.0
+    for start, end in ((flight["aobt"], flight["atot"]),
+                       (flight["aldt"], flight["aibt"])):
+        start, end = pd.Timestamp(start), pd.Timestamp(end)
+        seen = pd.concat([pd.Series([start]), _span(t, start, end),
+                          pd.Series([end])])
+        worst = max(worst, float(seen.diff().dt.total_seconds().max()))
+    return worst
+
+
+def demo_problems(frame: Optional[pd.DataFrame], flight,
+                  max_air_gap_s: Optional[float] = DEMO_AIR_GAP_S,
+                  max_ground_gap_s: float = DEMO_GROUND_GAP_S) -> List[str]:
+    """What keeps *frame*, the track of *flight*, from making a good demo:
+    an empty list when nothing does.
+
+    A good demo track covers the taxi out from before off block and the taxi
+    in up to in block with no gap over *max_ground_gap_s*, has no gap in the
+    air longer than
+    *max_air_gap_s* (`None`: any, for a flight across an ocean), and no
+    altitude glitch left after `clean`.
+    """
+    if frame is None or frame.empty:
+        return ["no track"]
+    track = clean(frame)
+    t = pd.to_datetime(track["event_time"]).sort_values().reset_index(drop=True)
+    edge = pd.Timedelta(seconds=DEMO_EDGE_S)
+    problems = []
+    for name, start, end in (("taxi-out", flight["aobt"], flight["atot"]),
+                             ("taxi-in", flight["aldt"], flight["aibt"])):
+        start, end = pd.Timestamp(start), pd.Timestamp(end)
+        seen = _span(t, start - edge, end + edge)
+        if seen.empty:
+            problems.append(f"{name}: no reports")
+            continue
+        if name == "taxi-out" and seen.iloc[0] > start + edge:
+            problems.append(f"taxi-out: track starts "
+                            f"{(seen.iloc[0] - start).total_seconds() / 60:.0f}"
+                            " min after off block")
+        if name == "taxi-in" and seen.iloc[-1] < end - edge:
+            problems.append(f"taxi-in: track ends "
+                            f"{(end - seen.iloc[-1]).total_seconds() / 60:.0f}"
+                            " min before in block")
+        gap = seen.diff().dt.total_seconds().max()
+        if gap > max_ground_gap_s:
+            problems.append(f"{name}: a gap of {gap:.0f} s")
+    gap = longest_air_gap_s(track, flight)
+    if max_air_gap_s is not None and gap > max_air_gap_s:
+        problems.append(f"a gap of {gap / 60:.0f} min in the air")
+    air = track[(track["event_time"] > flight["atot"])
+                & (track["event_time"] < flight["aldt"])].dropna(
+                    subset=["altitude_ft"])
+    if len(air) > 2:
+        s = (pd.to_datetime(air["event_time"]) - pd.Timestamp(flight["atot"])
+             ).dt.total_seconds().to_numpy()
+        a = air["altitude_ft"].astype(float).to_numpy()
+        later = np.interp(s + 30, s, a)
+        fits = s + 30 <= s[-1]
+        rate = np.abs(later - a)[fits] * 2 if fits.any() else np.array([0.0])
+        if rate.max() > DEMO_MAX_RATE_FT_MIN:
+            problems.append(f"altitude changes by {rate.max():,.0f} ft/min")
+    return problems

@@ -7,7 +7,14 @@ has just found the files and wants to know what is in them.
 
 Five steps, read in order:
 
-1. **Start** — the two tables, how they join, the day in numbers.
+1. **Start** — the two tables, how they join, the day in numbers, and one
+   example flight replayed. The example is right on the ground (at a stand
+   at each end, through the apron, a believable taxi) and in the air; it
+   flies between continents every other day, and one with a holding or point
+   merge is preferred. The build checks each candidate's track and keeps the
+   first that makes a good demo (`data.example_flight`,
+   `build._choose_example`). A day's example can be pinned in
+   `data.PINNED_EXAMPLES`.
 2. **Flight list** — what a row is, the 46 columns in groups with a real
    example, a sample of the table, and what the table answers by itself
    (airports, routes, hours, aircraft).
@@ -35,10 +42,13 @@ every published day, and saves each answer with the SQL that produced it:
 
 ```
 <release>/published/catalogue.parquet                      which days exist
-<release>/published/flight_list/flight_list_YYYYMMDD.parquet
-<release>/published/flight_events/flight_events_YYYYMMDD.parquet
+<release>/published/flight_list/**/flight_list_YYYYMMDD.parquet
+<release>/published/flight_events/**/flight_events_YYYYMMDD.parquet
 <release>/oa_airports/*.parquet                            names and positions (optional)
 ```
+
+A day's file is found in a partition folder
+(`year=2026/dof=2026-08-01/`) or straight in its table's folder.
 
 ```
 cache/manifest.json                    when, from which release, how much

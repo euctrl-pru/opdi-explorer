@@ -198,10 +198,62 @@ _BEFORE_LANDING = ("xing-runway-threshold", "go-around")
 _MILESTONE_SLACK_S = 60
 
 
-def example_flight(day) -> Result:
-    """The flight that shows the most, with milestones that all make sense.
+#: Candidates for the day's example the query returns, best first. The build
+#: keeps the first whose track makes a good demo (`tracks.demo_problems`).
+EXAMPLE_CANDIDATES = 10
 
-    It has every part of a flight: off block, taxiway events before the
+#: Believable taxi times for the example, in minutes.
+EXAMPLE_TAXI_OUT_MIN = (4, 40)
+EXAMPLE_TAXI_IN_MIN = (2, 30)
+
+#: Parking positions passed at each end, at most: more is an aircraft drawn
+#: across its neighbours' stands.
+EXAMPLE_MAX_STANDS = 2
+
+#: Event types of a holding pattern and of a point merge leg: an example
+#: with them shows more of what the events table holds.
+_HOLDING = ("holding-start", "holding-end")
+_POINT_MERGE = ("pms-leg-entry", "pms-leg-exit", "pms-merge-point")
+
+
+#: Days whose example is chosen by hand, kept whatever the rules say: the
+#: flight's `flight_id`, by day.
+PINNED_EXAMPLES = {
+    dt.date(2026, 8, 1): "8428a1f7093c4f10_1785566664",   # SWR36K LSZH-LPPT
+}
+
+
+def continent(code: str) -> str:
+    """SQL for the continent of airport *code* (a column), from the region
+    its ICAO code starts with: E and L Europe; K, C, P, M and T North America
+    with Central America and the Caribbean; S South America; D, F, G and H
+    Africa; A, N and Y Oceania; the rest Asia, but for Russia west of the
+    Urals and its western neighbours (UK, UM, UG, UB, UL, UU, UR), which are
+    Europe. OurAirports' own `continent` column is not used: it puts Rhodes
+    in Asia and reads North America ("NA") as missing."""
+    return f"""CASE
+            WHEN left({code}, 1) IN ('E', 'L', 'B') THEN 'Europe'
+            WHEN left({code}, 2) IN ('UK', 'UM', 'UG', 'UB', 'UL', 'UU', 'UR')
+                THEN 'Europe'
+            WHEN left({code}, 1) IN ('K', 'C', 'P', 'M', 'T')
+                THEN 'North America'
+            WHEN left({code}, 1) = 'S' THEN 'South America'
+            WHEN left({code}, 1) IN ('D', 'F', 'G', 'H') THEN 'Africa'
+            WHEN left({code}, 1) IN ('A', 'N', 'Y') THEN 'Oceania'
+            ELSE 'Asia' END"""
+
+
+def intercontinental(day) -> bool:
+    """Whether *day*'s example flies between continents: every other day,
+    the even ones."""
+    return day.day % 2 == 0
+
+
+def example_flight(day) -> Result:
+    """The day's best example flights, best first: whole, and right on the
+    ground.
+
+    Each has every part of a flight: off block, taxiway events before the
     take-off, line-up, take-off roll, take-off, top of climb, top of descent,
     landing, runway exit, taxiway events after it, and in block.
 
@@ -211,14 +263,38 @@ def example_flight(day) -> Result:
     milestone an event found once, at the flight list's time, and the line-up,
     top of climb, top of descent and runway exit (where found) in their
     places, de-icing between off block and take-off, and the approach before
-    the landing: the one with the most kinds of event.
+    the landing.
+
+    On the ground: off block and in block each at a named stand; the apron
+    left after off block and before the first taxiway, and entered after
+    the last taxiway and before in block; taxiing that begins after off
+    block; a believable taxi out and in; and no more than two parking
+    positions passed at each end.
+
+    On even days the flight is between continents, on odd days within one
+    (see `continent`). Flights with a holding
+    pattern or a point merge leg come first, then those with the most kinds
+    of event, the fewest unnamed taxiways and the fewest parking positions.
     """
+    pinned = PINNED_EXAMPLES.get(day)
+    if pinned is not None:
+        return run("""
+        SELECT f.*, count(DISTINCT e.type) AS kinds, count(*) AS events
+        FROM {flight_list} f
+        JOIN {flight_events} e USING (flight_id)
+        WHERE f.flight_id = {flight_id}
+        GROUP BY ALL
+        """, day, flight_id=pinned)
+
     def at(t: str, how: str = "min") -> str:
         return f"{how}(event_time) FILTER (WHERE type = '{t}')"
 
     def among(types, how: str = "min") -> str:
         listed = ", ".join(f"'{t}'" for t in types)
         return f"{how}(event_time) FILTER (WHERE type IN ({listed}))"
+
+    def listed(types) -> str:
+        return ", ".join(f"'{t}'" for t in types)
 
     def once(t: str) -> str:
         return f"count(*) FILTER (WHERE type = '{t}') = 1"
@@ -227,6 +303,12 @@ def example_flight(day) -> Result:
         return (f"abs(date_diff('second', c.{t.lower()}, f.{column})) "
                 f"<= {_MILESTONE_SLACK_S}")
 
+    same = f"{continent('f.adep')} = {continent('f.ades')}"
+    continent_rule = (f"AND NOT ({same})" if intercontinental(day)
+                      else f"AND {same}")
+
+    out_lo, out_hi = EXAMPLE_TAXI_OUT_MIN
+    in_lo, in_hi = EXAMPLE_TAXI_IN_MIN
     return run(f"""
         WITH c AS (
             SELECT flight_id,
@@ -238,6 +320,8 @@ def example_flight(day) -> Result:
                    {at('entry-taxiway', 'max')} AS taxi_last,
                    {at('AOBT')} AS aobt, {at('ATOT')} AS atot,
                    {at('ALDT')} AS aldt, {at('AIBT')} AS aibt,
+                   max({J('stand')}) FILTER (WHERE type = 'AOBT') AS aobt_stand,
+                   max({J('stand')}) FILTER (WHERE type = 'AIBT') AS aibt_stand,
                    {at('line-up', 'max')} AS line_up,
                    {at('take-off-roll', 'max')} AS roll,
                    {at('top-of-climb')} AS toc, {at('top-of-descent')} AS tod,
@@ -247,42 +331,95 @@ def example_flight(day) -> Result:
                    min(TRY_CAST(regexp_extract(
                            info, '"opdi_time_in_use_s":\\s*([0-9.]+)', 1)
                            AS DOUBLE))
-                       FILTER (WHERE type IN ({', '.join(f"'{t}'" for t in _DEICING)}))
+                       FILTER (WHERE type IN ({listed(_DEICING)}))
                        AS deiced_s,
                    {among(_BEFORE_LANDING)} AS approach_from,
                    {among(_BEFORE_LANDING, 'max')} AS approach_to,
+                   {among(_HOLDING)} AS holding_from,
+                   {among(_HOLDING, 'max')} AS holding_to,
+                   {among(_POINT_MERGE)} AS pms_from,
+                   {among(_POINT_MERGE, 'max')} AS pms_to,
                    min(event_time) AS first_event,
                    max(event_time) AS last_event
             FROM {{flight_events}}
             GROUP BY flight_id
+        ),
+        whole AS (
+            SELECT f.*, c.* EXCLUDE (flight_id, aobt, atot, aldt, aibt),
+                   c.aobt AS ev_aobt, c.aldt AS ev_aldt
+            FROM {{flight_list}} f
+            JOIN c USING (flight_id)
+            WHERE {_AIRLINE} AND f.typecode IS NOT NULL
+              AND {_TIMED}
+              AND f.first_seen < f.aobt AND f.aibt < f.last_seen
+              AND c.once_each AND c.one_top_each
+              AND {agrees('AOBT', 'aobt')} AND {agrees('ATOT', 'atot')}
+              AND {agrees('ALDT', 'aldt')} AND {agrees('AIBT', 'aibt')}
+              AND c.first_event >= f.first_seen AND c.last_event <= f.last_seen
+              AND c.taxi_first < c.atot AND c.taxi_last > c.aldt
+              AND c.line_up IS NOT NULL AND c.roll IS NOT NULL
+              AND c.vacated IS NOT NULL
+              AND coalesce(c.line_up < c.atot AND c.line_up > c.aobt, TRUE)
+              AND coalesce(c.roll < c.atot AND c.roll > c.aobt, TRUE)
+              AND coalesce(c.toc > c.atot AND c.toc < c.aldt, TRUE)
+              AND coalesce(c.tod > c.atot AND c.tod < c.aldt, TRUE)
+              AND coalesce(c.toc < c.tod, TRUE)
+              AND coalesce(c.vacated > c.aldt AND c.vacated < c.aibt, TRUE)
+              AND coalesce(c.deiced_from > c.aobt AND c.deiced_to < c.atot
+                           AND c.deiced_s >= {_MIN_DEICING_S}, TRUE)
+              AND coalesce(c.approach_from > c.atot
+                           AND c.approach_to < c.aldt, TRUE)
+              AND coalesce(c.holding_from > c.atot
+                           AND c.holding_to < c.aldt, TRUE)
+              AND coalesce(c.pms_from > c.atot AND c.pms_to < c.aldt, TRUE)
+              AND date_diff('minute', f.first_seen, f.last_seen)
+                  < {{max_hours}} * 60
+              -- On the ground: at a stand at each end, a believable taxi.
+              AND c.aobt_stand IS NOT NULL AND c.aibt_stand IS NOT NULL
+              AND c.taxi_first >= c.aobt
+              AND date_diff('second', f.aobt, f.atot)
+                  BETWEEN {out_lo * 60} AND {out_hi * 60}
+              AND date_diff('second', f.aldt, f.aibt)
+                  BETWEEN {in_lo * 60} AND {in_hi * 60}
+              {continent_rule}
+        ),
+        ground AS (
+            -- What the flight did on the ground at each end, read against
+            -- its own off block, take-off, landing and in block.
+            SELECT e.flight_id,
+                   min(e.event_time) FILTER (WHERE e.type = 'exit-apron'
+                       AND e.event_time BETWEEN w.ev_aobt - INTERVAL 60 SECOND
+                                            AND w.taxi_first)
+                       AS apron_left,
+                   max(e.event_time) FILTER (WHERE e.type = 'exit-taxiway'
+                       AND e.event_time > w.ev_aldt) AS taxi_in_end,
+                   max(e.event_time) FILTER (WHERE e.type = 'entry-apron'
+                       AND e.event_time > w.ev_aldt) AS apron_entered,
+                   count(DISTINCT {J('osm_ref')}) FILTER (
+                       WHERE e.type LIKE '%parking_position'
+                         AND e.event_time <= w.atot) AS stands_out,
+                   count(DISTINCT {J('osm_ref')}) FILTER (
+                       WHERE e.type LIKE '%parking_position'
+                         AND e.event_time >= w.aldt) AS stands_in,
+                   count(*) FILTER (WHERE e.type LIKE '%taxiway'
+                       AND {J('osm_ref')} IS NULL) AS unnamed_taxiways
+            FROM {{flight_events}} e
+            JOIN whole w USING (flight_id)
+            GROUP BY e.flight_id
         )
-        SELECT f.*, c.kinds, c.events
-        FROM {{flight_list}} f
-        JOIN c USING (flight_id)
-        WHERE {_AIRLINE} AND f.typecode IS NOT NULL
-          AND {_TIMED}
-          AND f.first_seen < f.aobt AND f.aibt < f.last_seen
-          AND c.once_each AND c.one_top_each
-          AND {agrees('AOBT', 'aobt')} AND {agrees('ATOT', 'atot')}
-          AND {agrees('ALDT', 'aldt')} AND {agrees('AIBT', 'aibt')}
-          AND c.first_event >= f.first_seen AND c.last_event <= f.last_seen
-          AND c.taxi_first < c.atot AND c.taxi_last > c.aldt
-          AND c.line_up IS NOT NULL AND c.roll IS NOT NULL
-          AND c.vacated IS NOT NULL
-          AND coalesce(c.line_up < c.atot AND c.line_up > c.aobt, TRUE)
-          AND coalesce(c.roll < c.atot AND c.roll > c.aobt, TRUE)
-          AND coalesce(c.toc > c.atot AND c.toc < c.aldt, TRUE)
-          AND coalesce(c.tod > c.atot AND c.tod < c.aldt, TRUE)
-          AND coalesce(c.toc < c.tod, TRUE)
-          AND coalesce(c.vacated > c.aldt AND c.vacated < c.aibt, TRUE)
-          AND coalesce(c.deiced_from > c.aobt AND c.deiced_to < c.atot
-                       AND c.deiced_s >= {_MIN_DEICING_S}, TRUE)
-          AND coalesce(c.approach_from > c.atot
-                       AND c.approach_to < c.aldt, TRUE)
-          AND date_diff('minute', f.first_seen, f.last_seen)
-              < {{max_hours}} * 60
-        ORDER BY c.kinds DESC, c.events, f.flight_id
-        LIMIT 1
+        SELECT w.* EXCLUDE (ev_aobt, ev_aldt)
+        FROM whole w
+        JOIN ground g USING (flight_id)
+        WHERE g.apron_left IS NOT NULL
+          AND g.apron_entered BETWEEN g.taxi_in_end - INTERVAL 60 SECOND
+                                  AND w.aibt + INTERVAL 60 SECOND
+          AND g.stands_out <= {EXAMPLE_MAX_STANDS}
+          AND g.stands_in <= {EXAMPLE_MAX_STANDS}
+        ORDER BY (w.holding_from IS NOT NULL)::INT
+                     + (w.pms_from IS NOT NULL)::INT DESC,
+                 w.kinds DESC, g.unnamed_taxiways,
+                 g.stands_out + g.stands_in, w.events, w.flight_id
+        LIMIT {EXAMPLE_CANDIDATES}
         """, day, max_hours=MAX_FLIGHT_HOURS)
 
 

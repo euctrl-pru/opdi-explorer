@@ -37,7 +37,7 @@ def test_a_json_pattern_in_a_query_survives(explorer_release):
 def test_the_day_in_numbers(explorer_release):
     n = data.day_numbers(DAY).frame.iloc[0]
     assert (n["flights"], n["aircraft"], n["airports"]) == (6, 6, 7)
-    assert n["events"] == 51 and n["event_types"] == 29
+    assert n["events"] == 53 and n["event_types"] == 31
 
 
 def test_the_trend_comes_from_the_catalogue(explorer_release):
@@ -58,7 +58,7 @@ def test_the_example_is_the_flight_whose_milestones_all_make_sense(
     but no off-block or in-block event."""
     f = data.example_flight(DAY).frame
     assert list(f["flight_id"]) == ["H1"]
-    assert f.iloc[0]["kinds"] == 20
+    assert f.iloc[0]["kinds"] == 22
 
 
 def _edit(root, table, flight, **changes):
@@ -207,3 +207,28 @@ def test_the_example_taxied_at_both_ends(explorer_release, minutes):
             & frame["event_time"].isin(times))
     frame[~gone].to_parquet(path)
     assert "H1" not in set(data.example_flight(DAY).frame["flight_id"])
+
+
+def test_a_pinned_day_keeps_its_example(explorer_release, monkeypatch):
+    monkeypatch.setitem(data.PINNED_EXAMPLES, DAY, "G1")
+    assert list(data.example_flight(DAY).frame["flight_id"]) == ["G1"]
+
+
+def test_continents_come_from_the_icao_code():
+    import duckdb
+    codes = ["LSZH", "LGRP", "EGLL", "UUEE", "KJFK", "CYUL", "MMMX", "SKBO",
+             "FAOR", "OMDB", "YSSY", "UNNT"]
+    got = duckdb.sql("SELECT " + ", ".join(
+        f"{data.continent(repr(c))} AS c{i}" for i, c in enumerate(codes))
+    ).fetchone()
+    assert dict(zip(codes, got)) == {
+        "LSZH": "Europe", "LGRP": "Europe", "EGLL": "Europe", "UUEE": "Europe",
+        "KJFK": "North America", "CYUL": "North America",
+        "MMMX": "North America", "SKBO": "South America", "FAOR": "Africa",
+        "OMDB": "Asia", "YSSY": "Oceania", "UNNT": "Asia"}
+
+
+def test_every_other_day_flies_between_continents():
+    import datetime as dt
+    assert not data.intercontinental(dt.date(2026, 8, 1))
+    assert data.intercontinental(dt.date(2026, 8, 2))

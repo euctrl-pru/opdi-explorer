@@ -92,7 +92,7 @@ def test_a_search_term_with_a_quote_is_just_text(explorer_release):
 def test_one_flights_row_and_events(explorer_release):
     assert data.flight(DAY, "H1").frame.iloc[0]["ades"] == "EGLL"
     ev = data.flight_events(DAY, "H1").frame
-    assert len(ev) == 22 and ev["event_time"].is_monotonic_increasing
+    assert len(ev) == 24 and ev["event_time"].is_monotonic_increasing
     held = ev[ev["type"] == "holding-end"].iloc[0]
     assert held["holding_circuits"] == 2.0 and held["holding_duration_s"] == 600
     assert data.flight_events(DAY, "nope").frame.empty
