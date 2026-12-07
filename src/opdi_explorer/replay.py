@@ -497,7 +497,10 @@ function at(time) {
   const x = Math.cos(LAT[i] * Math.PI / 180) * Math.sin(LAT[i + 1] * Math.PI / 180) -
             Math.sin(LAT[i] * Math.PI / 180) * Math.cos(LAT[i + 1] * Math.PI / 180) *
             Math.cos((LON[i + 1] - LON[i]) * Math.PI / 180);
-  return { i, lat: L(LAT), lon: L(LON), alt: L(ALT), spd: L(SPD),
+  // Across the date line the short way round: 179°E to 179°W passes 180°.
+  const dl = ((LON[i + 1] - LON[i]) % 360 + 540) % 360 - 180;
+  const lon = ((LON[i] + dl * f) % 360 + 540) % 360 - 180;
+  return { i, lat: L(LAT), lon, alt: L(ALT), spd: L(SPD),
            hdg: (Math.atan2(y, x) * 180 / Math.PI + 360) % 360 };
 }
 // Flight seconds per real second at 1×: slow on the ground, where events are dense.
@@ -525,18 +528,29 @@ function drawTrail(p) {
   const W = tc.clientWidth, H = tc.clientHeight;
   const seen = (lon, lat) => { const q = map.project([lon, lat]);
     if (!isFinite(q.x) || !isFinite(q.y) || q.x < -W || q.x > 2 * W || q.y < -H || q.y > 2 * H) return null;
-    const back = map.unproject(q);
-    return Math.abs(back.lng - lon) < 0.05 && Math.abs(back.lat - lat) < 0.05 ? q : null; };
+    const back = map.unproject(q), dl = ((back.lng - lon) % 360 + 540) % 360 - 180;
+    return Math.abs(dl) < 0.05 && Math.abs(back.lat - lat) < 0.05 ? q : null; };
   tx.beginPath();
-  let pen = false;
-  for (let i = 0; i <= p.i; i++) { const q = seen(LON[i], LAT[i]);
-    if (!q) { pen = false; continue; }
-    if (pen) tx.lineTo(q.x, q.y); else tx.moveTo(q.x, q.y); pen = true; }
-  const here = map.project([p.lon, p.lat]); if (pen) tx.lineTo(here.x, here.y);
+  let pen = false, plon = null, plat = null;
+  // Each point on the aircraft's side of the date line, where the map is.
+  const put = (lon, lat) => { const q = seen(p.lon + (((lon - p.lon) % 360 + 540) % 360 - 180), lat);
+    if (!q) { pen = false; return; }
+    if (pen) tx.lineTo(q.x, q.y); else tx.moveTo(q.x, q.y); pen = true; };
+  // Over the ocean reports can be hours apart: both ends of such a stretch lie
+  // far off the screen, so it is cut into short steps, the way the aircraft
+  // flies it, and the steps in view are drawn up to the aircraft.
+  const to = (lon, lat) => {
+    if (plon !== null) {
+      const dl = ((lon - plon) % 360 + 540) % 360 - 180, da = lat - plat;
+      const n = Math.ceil(Math.max(Math.abs(dl), Math.abs(da)) / 0.2);
+      for (let k = 1; k < n; k++) put(plon + dl * k / n, plat + da * k / n); }
+    put(lon, lat); plon = lon; plat = lat; };
+  for (let i = 0; i <= p.i; i++) to(LON[i], LAT[i]);
+  to(p.lon, p.lat);
   tx.lineCap = "round"; tx.lineJoin = "round";
   tx.strokeStyle = "rgba(0,163,163,0.35)"; tx.lineWidth = 9; tx.stroke();
   tx.strokeStyle = "__ACCENT__"; tx.lineWidth = 3; tx.stroke();
-  for (let k = 0; k < next; k++) { const e = EV[k], q = seen(e.lon, e.lat); if (!q) continue;
+  for (let k = 0; k < next; k++) { const e = EV[k], q = seen(p.lon + (((e.lon - p.lon) % 360 + 540) % 360 - 180), e.lat); if (!q) continue;
     tx.beginPath(); tx.arc(q.x, q.y, e.card ? 7 : 4.5, 0, 2 * Math.PI);
     tx.fillStyle = e.colour; tx.fill();
     tx.lineWidth = e.card ? 2 : 1; tx.strokeStyle = "#fff"; tx.stroke(); }

@@ -320,3 +320,76 @@ def test_over_a_gap_the_replay_holds_the_altitude_even_when_thinned():
     before_next = (3600 + 3 * 3600) - 2
     assert np.interp(before_next, t, alt) == 33000
     assert np.interp(3600 * 2.5, t, alt) == 33000
+
+
+def _drawn_trail(lons, plane_lon, scale=100):
+    """Runs the page's own trail code in Node over a flat fake map centred on
+    the aircraft, `scale` pixels to a degree, and returns the points stroked."""
+    import json
+    import re
+    import shutil
+    import subprocess
+
+    import pytest
+
+    if not shutil.which("node"):
+        pytest.skip("needs Node to run the page's script")
+    page = replay.html(replay.flight_data(FLIGHT, _track(), _events()))
+    draw = re.search(r"function drawTrail\(p\) \{.*?\n\}", page, re.S).group(0)
+    helpers = re.findall(r"^(?:const|function) (?:seg|wrap)\b.*?(?:;|\n\})$",
+                         page, re.S | re.M)
+    script = f"""
+const LON = {json.dumps(lons)}, LAT = LON.map(() => 50), EV = [], next = 0;
+const devicePixelRatio = 1, W = 1000, H = 600, C = {plane_lon}, S = {scale};
+const map = {{ project: ([lon, lat]) => ({{ x: W / 2 + (lon - C) * S, y: H / 2 - (lat - 50) * S }}),
+  unproject: (q) => ({{ lng: C + (q.x - W / 2) / S, lat: 50 - (q.y - H / 2) / S }}) }};
+let path = []; const strokes = [];
+const tx = {{ clearRect() {{}}, save() {{}}, restore() {{}}, scale() {{}}, beginPath() {{ path = []; }},
+  moveTo(x, y) {{ path.push([x, y]); }}, lineTo(x, y) {{ path.push([x, y]); }},
+  stroke() {{ strokes.push(path.slice()); }}, arc() {{}}, fill() {{}} }};
+const tc = {{ clientWidth: W, clientHeight: H }};
+{chr(10).join(helpers)}
+{draw}
+drawTrail({{ i: LON.length - 1, lon: C, lat: 50 }});
+console.log(JSON.stringify(strokes[strokes.length - 1]));
+"""
+    run = subprocess.run(["node", "-e", script], capture_output=True, text=True)
+    assert run.returncode == 0, run.stderr
+    return json.loads(run.stdout)
+
+
+def test_the_trail_reaches_the_aircraft_over_a_gap_in_the_track():
+    """Over the ocean the last report can lie far behind, off the screen. The
+    flown trail must still be drawn up to the aircraft, not vanish."""
+    stroked = _drawn_trail([-62.0, -61.9, -61.8], plane_lon=-40.0)
+    near = [(x, y) for x, y in stroked if 0 <= x <= 1000 and 0 <= y <= 600]
+    assert near, stroked
+    assert min(x for x, _ in near) < 50          # comes in from the left edge
+    assert any(abs(x - 500) < 1 and abs(y - 300) < 1 for x, y in near)
+
+
+def test_over_the_date_line_the_aircraft_takes_the_short_way():
+    """Between a report at 179°E and one at 179°W the aircraft is near 180°,
+    not over Europe."""
+    import json
+    import re
+    import shutil
+    import subprocess
+
+    import pytest
+
+    if not shutil.which("node"):
+        pytest.skip("needs Node to run the page's script")
+    page = replay.html(replay.flight_data(FLIGHT, _track(), _events()))
+    at = re.search(r"function at\(time\) \{.*?\n\}", page, re.S).group(0)
+    idx = re.search(r"function idx\(time\) \{.*?\n\}|const idx = .*?;\n", page,
+                    re.S).group(0)
+    script = f"""
+const T = [0, 100], LON = [179, -179], LAT = [40, 40], ALT = [35000, 35000], SPD = [480, 480];
+{idx}
+{at}
+console.log(JSON.stringify(at(50).lon));
+"""
+    run = subprocess.run(["node", "-e", script], capture_output=True, text=True)
+    assert run.returncode == 0, run.stderr
+    assert abs(abs(json.loads(run.stdout)) - 180) < 1e-6
