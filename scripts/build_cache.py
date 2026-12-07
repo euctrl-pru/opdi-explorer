@@ -4,6 +4,7 @@ Run on a machine that has the release's key; the app itself then needs none:
 
     python scripts/build_cache.py [--out cache] [--resume [--reselect]]
     python scripts/build_cache.py --refresh where,example_flight
+    python scripts/build_cache.py --refresh example_flight --days 2026-08-02
 
 The release settings (`OPDI_EXPLORER_RELEASE`, `OPDI_S3_ENDPOINT`, the key,
 optionally `OPDI_TRACKS` for tracks) come from the environment, or from
@@ -41,6 +42,9 @@ def main() -> None:
     parser.add_argument("--refresh", metavar="NAMES",
                         help="Ask only these answers again (comma-separated), "
                              "in the existing cache, for every day it holds.")
+    parser.add_argument("--days", metavar="DAYS",
+                        help="With --refresh: only these days (comma-separated "
+                             "YYYY-MM-DD).")
     options = parser.parse_args()
     out = options.out
 
@@ -54,8 +58,12 @@ def main() -> None:
         print("OPDI_TRACKS is not set: flights are saved without tracks.")
     log = lambda line: print(line, flush=True)
     if options.refresh:
+        import datetime as dt
+        days = None if not options.days else [
+            dt.date.fromisoformat(d.strip()) for d in options.days.split(",")
+            if d.strip()]
         build.refresh(out, [n.strip() for n in options.refresh.split(",")
-                            if n.strip()], log=log)
+                            if n.strip()], log=log, days=days)
         return
     build.run(out, log=log, resume=options.resume, reselect=options.reselect)
 

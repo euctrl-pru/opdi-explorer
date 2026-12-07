@@ -291,6 +291,23 @@ def test_a_refreshed_example_brings_its_events_and_track_and_drops_the_old(
         1 for _ in out.rglob("tracks/*.parquet"))
 
 
+def test_a_refresh_can_be_kept_to_some_days(
+        explorer_release, state_vectors, tmp_path, monkeypatch):
+    import datetime as dt
+
+    from opdi_explorer import data
+
+    out = tmp_path / "cache"
+    build.run(out, log=lambda *_: None)
+    monkeypatch.setattr(data, "example_flight", lambda day: data.run(
+        "SELECT * FROM {flight_list} WHERE flight_id = 'X1'", day))
+    build.refresh(out, ["example_flight"], log=lambda *_: None,
+                  days=[DAY + dt.timedelta(days=1)])
+    assert "X1" not in _flight_events_saved(out)
+    build.refresh(out, ["example_flight"], log=lambda *_: None, days=[DAY])
+    assert "X1" in _flight_events_saved(out)
+
+
 def test_refreshing_an_unknown_answer_is_refused(explorer_release,
                                                  state_vectors, tmp_path):
     out = tmp_path / "cache"
@@ -353,11 +370,11 @@ def test_between_continents_the_shortest_gap_in_the_air_is_preferred(
     ids, _ = _choose(tmp_path, monkeypatch, _candidates("A", "B", "C"),
                      {"A": [], "B": [], "C": []},
                      gaps={"A": 4 * 3600, "B": 3 * 3600, "C": 5 * 3600},
-                     day=dt.date(2026, 8, 2))
+                     day=dt.date(2026, 8, 8))
     assert ids == ["B"]
     ids, _ = _choose(tmp_path, monkeypatch, _candidates("A", "B"),
                      {"A": [], "B": []}, gaps={"A": 3600, "B": 60},
-                     day=dt.date(2026, 8, 2))
+                     day=dt.date(2026, 8, 8))
     assert ids == ["A"]                   # under two hours: the first will do
 
 
@@ -376,10 +393,10 @@ def test_between_continents_a_longer_gap_on_the_ground_is_allowed(
     allowed = []
     real = tracks.demo_problems
     _choose(tmp_path, monkeypatch, _candidates("A"), {"A": []},
-            day=dt.date(2026, 8, 2))
+            day=dt.date(2026, 8, 8))
     monkeypatch.setattr(tracks, "demo_problems", lambda track, row, **k:
                         allowed.append(k.get("max_ground_gap_s")) or [])
-    build._choose_example(tmp_path, dt.date(2026, 8, 2),
+    build._choose_example(tmp_path, dt.date(2026, 8, 8),
                           __import__("opdi_explorer").data.Result(
                               _candidates("A"), ""), lambda *a: None)
     assert allowed == [build.EXAMPLE_OCEAN_GROUND_GAP_S]

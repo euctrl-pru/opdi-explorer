@@ -231,4 +231,39 @@ def test_continents_come_from_the_icao_code():
 def test_every_other_day_flies_between_continents():
     import datetime as dt
     assert not data.intercontinental(dt.date(2026, 8, 1))
-    assert data.intercontinental(dt.date(2026, 8, 2))
+    assert data.intercontinental(dt.date(2026, 8, 8))
+    assert not data.intercontinental(dt.date(2026, 8, 9))
+
+
+def test_a_regional_day_says_whether_it_leaves_its_continent(monkeypatch):
+    import datetime as dt
+    day = dt.date(2026, 8, 8)
+    monkeypatch.setitem(data.EXAMPLE_REGIONS, day, ("Oceania", False))
+    assert not data.intercontinental(day)
+
+
+def test_a_day_with_a_region_takes_its_example_from_there(explorer_release,
+                                                          monkeypatch):
+    monkeypatch.setitem(data.REGIONS, "Test region", ("ED", "Y"))
+    monkeypatch.setitem(data.EXAMPLE_REGIONS, DAY, ("Test region", False))
+    r = data.example_flight(DAY)
+    assert list(r.frame["flight_id"]) == ["H1"]        # from EDDF
+    assert "left(f.adep, 2) = 'ED'" in r.sql
+
+
+def test_a_day_whose_region_has_no_example_falls_back_to_the_rules(
+        explorer_release, monkeypatch):
+    monkeypatch.setitem(data.REGIONS, "Test region", ("Y",))
+    monkeypatch.setitem(data.EXAMPLE_REGIONS, DAY, ("Test region", False))
+    r = data.example_flight(DAY)
+    assert list(r.frame["flight_id"]) == ["H1"]
+    assert "left(f.adep, 1) = 'Y'" not in r.sql
+
+
+def test_regions_lie_outside_europe_and_north_america():
+    import duckdb
+    for name, prefixes in data.REGIONS.items():
+        for p in prefixes:
+            code = (p + "XXXX")[:4]
+            got = duckdb.sql(f"SELECT {data.continent(repr(code))}").fetchall()[0][0]
+            assert got not in ("Europe", "North America"), (name, p)

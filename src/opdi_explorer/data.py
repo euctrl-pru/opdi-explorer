@@ -223,6 +223,45 @@ PINNED_EXAMPLES = {
 }
 
 
+#: Regions outside Europe and North America, by the start of their airports'
+#: ICAO codes.
+REGIONS = {
+    "Middle East": ("O",),
+    "East Asia": ("R", "Z", "VH", "VM"),
+    "South and Southeast Asia": ("VA", "VC", "VD", "VE", "VG", "VI", "VL",
+                                 "VN", "VO", "VQ", "VR", "VT", "VV", "VY",
+                                 "W"),
+    "Oceania": ("Y", "N", "A"),
+    "Africa": ("D", "F", "G", "H"),
+    "South America": ("S",),
+}
+
+#: Days whose example flies to, from or within a region of `REGIONS`, for a
+#: tour that goes round the world, and whether it leaves its continent. Few
+#: flights there are seen from stand to stand -- ground coverage is thin --
+#: so these are the regions and days that have one: on 2 and 20 August none
+#: leaves its continent, and those days break the alternation of
+#: `intercontinental`.
+EXAMPLE_REGIONS = {
+    dt.date(2026, 8, 2): ("Oceania", False),
+    dt.date(2026, 8, 4): ("East Asia", True),
+    dt.date(2026, 8, 6): ("East Asia", True),
+    dt.date(2026, 8, 10): ("South America", True),
+    dt.date(2026, 8, 14): ("East Asia", True),
+    dt.date(2026, 8, 16): ("East Asia", True),
+    dt.date(2026, 8, 19): ("Oceania", False),
+    dt.date(2026, 8, 20): ("East Asia", False),
+    dt.date(2026, 8, 27): ("Oceania", False),
+    dt.date(2026, 8, 31): ("East Asia", False),
+}
+
+
+def in_region(code: str, region: str) -> str:
+    """SQL for whether airport *code* (a column) lies in *region*."""
+    return "(" + " OR ".join(
+        f"left({code}, {len(p)}) = '{p}'" for p in REGIONS[region]) + ")"
+
+
 def continent(code: str) -> str:
     """SQL for the continent of airport *code* (a column), from the region
     its ICAO code starts with: E and L Europe; K, C, P, M and T North America
@@ -245,11 +284,24 @@ def continent(code: str) -> str:
 
 def intercontinental(day) -> bool:
     """Whether *day*'s example flies between continents: every other day,
-    the even ones."""
+    the even ones, but for a day of `EXAMPLE_REGIONS`, which says."""
+    if day in EXAMPLE_REGIONS:
+        return EXAMPLE_REGIONS[day][1]
     return day.day % 2 == 0
 
 
 def example_flight(day) -> Result:
+    """The day's best example flights, best first (see `_example_flights`):
+    on a day of `EXAMPLE_REGIONS` flying to, from or within its region, or,
+    should the region have none that day, by the rules alone."""
+    if day not in PINNED_EXAMPLES and day in EXAMPLE_REGIONS:
+        found = _example_flights(day, EXAMPLE_REGIONS[day][0])
+        if not found.frame.empty:
+            return found
+    return _example_flights(day)
+
+
+def _example_flights(day, region: Optional[str] = None) -> Result:
     """The day's best example flights, best first: whole, and right on the
     ground.
 
@@ -306,6 +358,9 @@ def example_flight(day) -> Result:
     same = f"{continent('f.adep')} = {continent('f.ades')}"
     continent_rule = (f"AND NOT ({same})" if intercontinental(day)
                       else f"AND {same}")
+    if region is not None:
+        continent_rule += (f"\n              AND ({in_region('f.adep', region)}"
+                           f" OR {in_region('f.ades', region)})")
 
     out_lo, out_hi = EXAMPLE_TAXI_OUT_MIN
     in_lo, in_hi = EXAMPLE_TAXI_IN_MIN

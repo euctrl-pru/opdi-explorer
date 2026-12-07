@@ -305,9 +305,10 @@ REFRESHABLE = ((set(PER_DAY) - {"type_counts", "runway_airports"})
                | {"where", "by_hour", "sample_row"} | set(RELEASE_WIDE))
 
 
-def refresh(out: Path, names, log: Callable = print) -> dict:
+def refresh(out: Path, names, log: Callable = print, days=None) -> dict:
     """Ask the *names* answers again, for every day of the cache at *out*,
-    leaving the rest as they are; returns the new manifest.
+    leaving the rest as they are; returns the new manifest. With *days*,
+    only those of them the cache holds.
 
     For when a query changed and the whole cache need not be rebuilt. Done
     on a copy (`<out>.tmp`) that is swapped in at the end, like `run`. A new
@@ -330,7 +331,8 @@ def refresh(out: Path, names, log: Callable = print) -> dict:
             cache.save(tmp, name, (), {}, _retry(getattr(data, name), log))
             log(f"{name} asked again")
         names = [n for n in names if n not in RELEASE_WIDE]
-        days = [dt.date.fromisoformat(d) for d in manifest["days"]]
+        days = [d for d in (dt.date.fromisoformat(d) for d in manifest["days"])
+                if days is None or d in set(days)]
         for when in days if names else []:
             started = time.time()
 

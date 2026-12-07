@@ -14,7 +14,8 @@ Five steps, read in order:
    merge is preferred. The build checks each candidate's track and keeps the
    first that makes a good demo (`data.example_flight`,
    `build._choose_example`). A day's example can be pinned in
-   `data.PINNED_EXAMPLES`.
+   `data.PINNED_EXAMPLES`, or sent to a region outside Europe and North
+   America in `data.EXAMPLE_REGIONS`.
 2. **Flight list** — what a row is, the 46 columns in groups with a real
    example, a sample of the table, and what the table answers by itself
    (airports, routes, hours, aircraft).
@@ -79,7 +80,7 @@ builds the rest. Add `--reselect` to pick the kept days' showcase flights
 again after the rule for picking them changed; only that part of each day is
 redone. When only a few queries changed, `--refresh where,example_flight`
 asks just those answers again, for every day of the existing cache, and keeps
-the rest. With tracks a full build takes hours. Commit `cache/` afterwards.
+the rest; `--days 2026-08-02,2026-08-04` keeps it to those days. With tracks a full build takes hours. Commit `cache/` afterwards.
 
 ## Run it
 
