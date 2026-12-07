@@ -186,11 +186,15 @@ def clean(frame: Optional[pd.DataFrame]) -> Optional[pd.DataFrame]:
         return out[column].rolling(GLITCH_WINDOW, center=True,
                                    min_periods=1).median()
 
-    lat, lon = median("lat"), median("lon")
+    # Longitudes run on across the date line (179.9, 180.1, ...), or the
+    # median of reports either side of it would land half a world away.
+    out = out.assign(_lon=np.degrees(np.unwrap(np.radians(
+        out["lon"].astype(float).to_numpy()))))
+    lat, lon = median("lat"), median("_lon")
     dlat = (out["lat"] - lat) * 60
-    dlon = (out["lon"] - lon) * 60 * np.cos(np.radians(out["lat"]))
+    dlon = (out["_lon"] - lon) * 60 * np.cos(np.radians(out["lat"]))
     off_track = np.hypot(dlat, dlon) > MAX_OFF_TRACK_NM
-    out = out[~off_track.fillna(False)]
+    out = out[~off_track.fillna(False)].drop(columns="_lon")
 
     alt = median("altitude_ft")
     off_alt = (out["altitude_ft"] - alt).abs() > MAX_OFF_ALTITUDE_FT

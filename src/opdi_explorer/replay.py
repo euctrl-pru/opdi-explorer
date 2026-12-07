@@ -227,6 +227,7 @@ def flight_data(flight, track: pd.DataFrame, events: pd.DataFrame) -> dict:
                                "alt": alt, "spd": speed, "still": still,
                                "held": track["held"] if "held" in track else False}))
 
+    run_on = np.degrees(np.unwrap(np.radians(track["lon"].astype(float).to_numpy())))
     out_events, first_at = [], {}
     ev = events.sort_values("event_time").reset_index(drop=True)
     times = np.clip(_seconds(ev["event_time"], t0), 0.0, end)
@@ -234,7 +235,9 @@ def flight_data(flight, track: pd.DataFrame, events: pd.DataFrame) -> dict:
         lat, lon = e.get("lat"), e.get("lon")
         if lat is None or lon is None or pd.isna(lat) or pd.isna(lon):
             lat = float(np.interp(t, full_t, track["lat"]))
-            lon = float(np.interp(t, full_t, track["lon"]))
+            # Across the date line the short way: 179°E to 179°W is 2°.
+            lon = float(np.interp(t, full_t, run_on)) % 360
+            lon = lon - 360 if lon > 180 else lon
         e_alt = e.get("altitude_ft")
         if e_alt is None or pd.isna(e_alt):
             e_alt = float(np.interp(t, full_t, alt))
@@ -485,6 +488,13 @@ $("route").innerHTML = "<b>" + esc(D.flight.adep) + "</b> " + esc(short(D.flight
   "  →  <b>" + esc(D.flight.ades) + "</b> " + esc(short(D.flight.ades_name));
 $("meta").textContent = [D.flight.typecode, D.flight.operator].filter(Boolean).join(" · ");
 
+// Longitudes that run on across the date line (179, 181, ...): a line drawn
+// from them crosses it the short way instead of going back round the world.
+function runOn(lons) {
+  const out = lons.slice();
+  for (let i = 1; i < out.length; i++) out[i] = out[i - 1] + (((lons[i] - lons[i - 1]) % 360 + 540) % 360 - 180);
+  return out;
+}
 function esc(s) { return String(s).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c])); }
 function short(name) { return String(name || "").replace(/\s*\([A-Z0-9]{4}\)$/, ""); }
 function hms(sec) { const d = new Date(T0 + sec * 1000); return d.toISOString().substr(11, 8); }
@@ -577,7 +587,8 @@ function airportLayout() {
 
 map.on("load", () => {
   airportLayout();
-  map.addSource("route", { type: "geojson", data: line(T.map((_, i) => [LON[i], LAT[i]])) });
+  const RUN = runOn(LON);
+  map.addSource("route", { type: "geojson", data: line(T.map((_, i) => [RUN[i], LAT[i]])) });
   map.addLayer({ id: "route", type: "line", source: "route",
     paint: { "line-color": "#ffffff", "line-opacity": 0.18, "line-width": 1.4, "line-dasharray": [2, 2] } });
   plane.addTo(map);

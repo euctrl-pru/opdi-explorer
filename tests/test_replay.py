@@ -393,3 +393,53 @@ console.log(JSON.stringify(at(50).lon));
     run = subprocess.run(["node", "-e", script], capture_output=True, text=True)
     assert run.returncode == 0, run.stderr
     assert abs(abs(json.loads(run.stdout)) - 180) < 1e-6
+
+
+def _date_line_flight():
+    """Reports up to 170°E, three hours with none, then on from 170°W."""
+    rows = []
+    for i in range(60):
+        rows.append(dict(event_time=T0 + pd.Timedelta(minutes=i), lat=50.0, lon=164.0 + 0.1 * i,
+                         altitude_ft=36000, speed_kt=500, roc_ft_min=0, on_ground=False))
+    for i in range(60):
+        rows.append(dict(event_time=T0 + pd.Timedelta(hours=4, minutes=i), lat=56.0,
+                         lon=-170.0 + 0.1 * i, altitude_ft=36000, speed_kt=500, roc_ft_min=0,
+                         on_ground=False))
+    events = pd.DataFrame([dict(event_id=1, type="xing-fir", lat=None, lon=None,
+                                event_time=T0 + pd.Timedelta(hours=2, minutes=30),
+                                altitude_ft=None, info=None)])
+    return pd.DataFrame(rows), events
+
+
+def test_an_event_in_a_gap_across_the_date_line_is_placed_near_it():
+    track, events = _date_line_flight()
+    data = replay.flight_data(FLIGHT, track, events)
+    lon = data["events"][0]["lon"]
+    assert abs(((lon - 180) + 180) % 360 - 180) < 15, lon       # near 180°, not 0°
+
+
+def test_the_route_line_crosses_the_date_line_the_short_way():
+    """The dashed line of the whole route is drawn by the map from its
+    longitudes as given: they must run on past 180 rather than jump back."""
+    import json
+    import re
+    import shutil
+    import subprocess
+
+    import pytest
+
+    if not shutil.which("node"):
+        pytest.skip("needs Node to run the page's script")
+    track, events = _date_line_flight()
+    page = replay.html(replay.flight_data(FLIGHT, track, events))
+    fn = re.search(r"function runOn\(lons\) \{.*?\n\}", page, re.S)
+    assert fn, "the page has no runOn()"
+    assert "runOn(LON)" in page
+    lons = replay.flight_data(FLIGHT, track, events)["track"]["lon"]
+    run = subprocess.run(["node", "-e", f"{fn.group(0)}\nconsole.log(JSON.stringify(runOn({json.dumps(lons)})))"],
+                         capture_output=True, text=True)
+    assert run.returncode == 0, run.stderr
+    out = json.loads(run.stdout)
+    steps = [b - a for a, b in zip(out, out[1:])]
+    assert max(abs(s) for s in steps) < 30
+    assert out[-1] > 180

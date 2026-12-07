@@ -240,3 +240,16 @@ def test_the_longest_gap_on_the_ground_is_measured():
     assert tracks.longest_ground_gap_s(_demo_track(t0), flight) <= 10
     assert 170 <= tracks.longest_ground_gap_s(
         _demo_track(t0, drop=(100, 103)), flight) <= 190
+
+
+def test_cleaning_keeps_a_track_that_crosses_the_date_line():
+    """Reports either side of 180° are next to each other, not half a world
+    apart: none of them is a glitch."""
+    t0 = pd.Timestamp("2026-08-04 02:00:00")
+    lons = [179.80 + 0.02 * i for i in range(20)]
+    lons = [((x + 180) % 360) - 180 for x in lons]
+    frame = pd.DataFrame(dict(
+        event_time=[t0 + pd.Timedelta(seconds=10 * i) for i in range(20)],
+        lat=[55.0 + 0.01 * i for i in range(20)], lon=lons,
+        altitude_ft=36000.0, speed_kt=500.0, roc_ft_min=0.0, on_ground=False))
+    assert len(tracks.clean(frame)) == 20
