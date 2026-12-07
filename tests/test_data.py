@@ -220,7 +220,7 @@ def test_continents_come_from_the_icao_code():
              "FAOR", "OMDB", "YSSY", "UNNT"]
     got = duckdb.sql("SELECT " + ", ".join(
         f"{data.continent(repr(c))} AS c{i}" for i, c in enumerate(codes))
-    ).fetchone()
+    ).fetchall()[0]
     assert dict(zip(codes, got)) == {
         "LSZH": "Europe", "LGRP": "Europe", "EGLL": "Europe", "UUEE": "Europe",
         "KJFK": "North America", "CYUL": "North America",
