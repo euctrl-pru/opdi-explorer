@@ -220,6 +220,7 @@ _POINT_MERGE = ("pms-leg-entry", "pms-leg-exit", "pms-merge-point")
 #: flight's `flight_id`, by day.
 PINNED_EXAMPLES = {
     dt.date(2026, 8, 1): "8428a1f7093c4f10_1785566664",   # SWR36K LSZH-LPPT
+    dt.date(2026, 8, 2): "3a9db23e596ba365_1785630169",   # JST511 YSSY-YMML
 }
 
 
